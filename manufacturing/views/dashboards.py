@@ -115,7 +115,7 @@ def production_dashboard(request):
     orders = ProductionOrder.objects.select_related(
         'product', 'branch', 'production_team', 'salesperson', 'salesperson__branch', 'quotation_ref'
     ).prefetch_related('completed_departments', 'qc_logs').filter(
-        status__in=['WAITING_MATERIALS', 'WAITING_INVENTORY', 'PLANNED', 'IN_PROGRESS', 'REWORK'], is_closed=False
+        status__in=['WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'REWORK'], is_closed=False
     ).order_by('start_date', '-id')
 
     # 🌟 [UPDATED] กรองคิวงานแยกตามระดับสิทธิ์ 🌟
@@ -323,117 +323,166 @@ def service_board(request):
     })
 
 # ==========================================
-# 🌟 [NEW] กระดานออกแบบและประเมินราคา (Blueprint Dashboard)
+# 🌟 [UPDATED] กระดานออกแบบและประเมินราคา (Blueprint Dashboard)
 # ==========================================
 @login_required
 def blueprint_dashboard(request):
+    from manufacturing.models import BlueprintClaim, BOM, BlueprintRequest
+    from hr.models import Employee
+
     user_groups = list(request.user.groups.values_list('name', flat=True))
+    current_emp = getattr(request.user, 'employee', None)
 
-    # ผู้จัดการฝ่าย (PCM) หรือ ผู้บริหาร จะเห็นเหมือน Supervisor
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    # หัวหน้าแผนกแบบแปลน
-    is_supervisor = 'Supervisor_Team' in user_groups and 'Blueprint_Team' in user_groups
+    is_supervisor = 'Supervisor_Team' in user_groups and ('Blueprint_Team' in user_groups or 'Blueprint' in user_groups)
 
-    # 1. คำนวณ KPI เบื้องต้น
-    kpi_waiting_blueprint = ProductionOrder.objects.filter(status='WAITING_BLUEPRINT', is_closed=False).count()
-    kpi_waiting_bom = ProductionOrder.objects.filter(status='PLANNED', is_closed=False).count()
+    # ดึงรายชื่อทีมงานในแผนกออกแบบ (สำหรับ Dropdown มอบหมายงานของหัวหน้า)
+    blueprint_staff_list = Employee.objects.select_related('user').filter(
+        Q(user__groups__name__in=['Blueprint_Team', 'Blueprint']) |
+        Q(department__name__icontains='แบบ') |
+        Q(department__name__icontains='ดีไซน์')
+    ).exclude(status='resigned').distinct().order_by('first_name')
 
-    # 2. ดึงคิวงานปัจจุบัน (Pending Jobs)
-    pending_jobs = ProductionOrder.objects.select_related('product', 'salesperson', 'salesperson__branch').filter(
-        status__in=['WAITING_BLUEPRINT', 'PLANNED'],
-        is_closed=False
+    # 1. คิวงานใบสั่งผลิตจริง (JOB หลังมัดจำ)
+    waiting_blueprint_jobs = ProductionOrder.objects.select_related(
+        'product', 'salesperson', 'salesperson__branch', 'quotation_ref', 'blueprint_assignee'
+    ).prefetch_related('materials', 'blueprint_logs').filter(
+        status='WAITING_BLUEPRINT', is_closed=False
     ).order_by('start_date', '-id')
-    pending_count = pending_jobs.count()
+
+    waiting_approval_jobs = ProductionOrder.objects.select_related(
+        'product', 'salesperson', 'salesperson__branch', 'quotation_ref', 'blueprint_assignee'
+    ).prefetch_related('materials', 'blueprint_logs').filter(
+        status='PLANNED', is_closed=False
+    ).order_by('start_date', '-id')
+
+    # 2. คิวคำขอออกแบบ & ถอด BOM ก่อนมัดจำจากใบเสนอราคา (BPR)
+    bpr_qs = BlueprintRequest.objects.select_related(
+        'quotation', 'product', 'requested_by', 'requested_by__department', 'assigned_to', 'approved_by'
+    ).prefetch_related('bom_items__raw_material', 'chat_messages')
+
+    bpr_waiting_design = bpr_qs.filter(status__in=['PENDING_ASSIGN', 'IN_DESIGN', 'REJECTED']).order_by('-created_at')
+    bpr_waiting_review = bpr_qs.filter(status='WAITING_REVIEW').order_by('-created_at')
+    bpr_history = bpr_qs.filter(status='APPROVED').order_by('-approved_at')[:50]
+
+    # กรณีเป็นพนักงานระดับปฏิบัติการ (Staff): กรองให้เห็นเฉพาะงานที่หัวหน้าจ่ายให้ตัวเองเท่านั้น!
+    if not (is_manager or is_supervisor):
+        if current_emp:
+            waiting_blueprint_jobs = waiting_blueprint_jobs.filter(blueprint_assignee=current_emp)
+            waiting_approval_jobs = waiting_approval_jobs.filter(blueprint_assignee=current_emp)
+            bpr_waiting_design = bpr_waiting_design.filter(
+                assigned_to=current_emp, status__in=['IN_DESIGN', 'REJECTED']
+            )
+            bpr_waiting_review = bpr_waiting_review.filter(assigned_to=current_emp)
+            bpr_history = bpr_qs.filter(status='APPROVED', assigned_to=current_emp).order_by('-approved_at')[:50]
+        else:
+            waiting_blueprint_jobs = ProductionOrder.objects.none()
+            waiting_approval_jobs = ProductionOrder.objects.none()
+            bpr_waiting_design = BlueprintRequest.objects.none()
+            bpr_waiting_review = BlueprintRequest.objects.none()
+            bpr_history = BlueprintRequest.objects.none()
+
+    # 3. ประวัติแบบแปลน JOB ที่อนุมัติแล้ว
+    history_jobs_qs = ProductionOrder.objects.select_related(
+        'product', 'salesperson', 'salesperson__branch', 'blueprint_approved_by', 'blueprint_claim', 'blueprint_assignee'
+    ).filter(blueprint_approved_at__isnull=False)
+
+    if not (is_manager or is_supervisor) and current_emp:
+        history_jobs_qs = history_jobs_qs.filter(
+            Q(blueprint_assignee=current_emp) | Q(blueprint_approved_by=current_emp)
+        )
+
+    history_jobs = history_jobs_qs.order_by('-blueprint_approved_at')[:50]
+    master_bom_count = BOM.objects.count()
+
+    total_waiting_design = waiting_blueprint_jobs.count() + bpr_waiting_design.count()
+    total_waiting_review = waiting_approval_jobs.count() + bpr_waiting_review.count()
+    total_history_count = history_jobs_qs.count() + (
+        BlueprintRequest.objects.filter(status='APPROVED').count()
+        if (is_manager or is_supervisor)
+        else (BlueprintRequest.objects.filter(status='APPROVED', assigned_to=current_emp).count() if current_emp else 0)
+    )
 
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
-        'kpi_waiting_blueprint': kpi_waiting_blueprint,
-        'kpi_waiting_bom': kpi_waiting_bom,
-        'pending_jobs': pending_jobs,
-        'pending_count': pending_count,
+        'blueprint_staff_list': blueprint_staff_list,
+        'kpi_waiting_blueprint': total_waiting_design,
+        'kpi_waiting_bom': total_waiting_review,
+        'waiting_blueprint_jobs': waiting_blueprint_jobs,
+        'waiting_approval_jobs': waiting_approval_jobs,
+        'bpr_waiting_design': bpr_waiting_design,
+        'bpr_waiting_review': bpr_waiting_review,
+        'bpr_history': bpr_history,
+        'history_jobs': history_jobs,
+        'kpi_history_total': total_history_count,
+        'master_bom_count': master_bom_count,
     }
 
-    # 3. ถ้าเป็น ผู้จัดการ หรือ หัวหน้าแผนก (Supervisor) ให้ดึงข้อมูลตั้งเบิกและประวัติเพิ่ม
+    # 4. ข้อมูลเฉพาะระดับหัวหน้าแผนก / ผู้จัดการ (ตั้งเบิกผลงาน JOB)
     if is_manager or is_supervisor:
-        from manufacturing.models import BlueprintClaim
+        claim_filter = {
+            'status__in': ['WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'WAITING_QC', 'REWORK', 'COMPLETED'],
+            'blueprint_claim__isnull': True,
+        }
+        if not is_manager and current_emp:
+            claim_filter['blueprint_approved_by'] = current_emp
 
-        # KPI เพิ่มเติมสำหรับหัวหน้า
-        kpi_claimable = ProductionOrder.objects.filter(
-            status__in=['WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'WAITING_QC', 'REWORK', 'COMPLETED'],
-            blueprint_claim__isnull=True,
-            quotation_ref__invoice__isnull=False
-        ).count()
-        kpi_history = ProductionOrder.objects.filter(blueprint_claim__isnull=False).count()
+        claimable_jobs = ProductionOrder.objects.select_related(
+            'salesperson', 'quotation_ref', 'quotation_ref__invoice'
+        ).filter(**claim_filter, quotation_ref__invoice__isnull=False).order_by('start_date')
 
-        # ประวัติงานที่ตรวจสอบแล้ว
-        history_jobs = ProductionOrder.objects.filter(blueprint_approved_at__isnull=False).order_by('-blueprint_approved_at')[:50]
+        waiting_invoice_jobs = ProductionOrder.objects.select_related(
+            'salesperson', 'quotation_ref'
+        ).filter(**claim_filter, quotation_ref__invoice__isnull=True).order_by('start_date')
 
-        # งานที่พร้อมตั้งเบิก (มีใบขาย)
-        claimable_jobs = ProductionOrder.objects.filter(
-            status__in=['PLANNED', 'WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'WAITING_QC', 'REWORK', 'COMPLETED'],
-            blueprint_claim__isnull=True,
-            quotation_ref__invoice__isnull=False
-        ).order_by('start_date')
-
-        # งานรอเซลส์เปิดบิล
-        waiting_invoice_jobs = ProductionOrder.objects.filter(
-            status__in=['PLANNED', 'WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'WAITING_QC', 'REWORK', 'COMPLETED'],
-            blueprint_claim__isnull=True,
-            quotation_ref__invoice__isnull=True
-        ).order_by('start_date')
-
-        # ประวัติใบตั้งเบิก
-        claims = BlueprintClaim.objects.all().order_by('-created_at')[:20]
+        claims_qs = BlueprintClaim.objects.all() if is_manager else BlueprintClaim.objects.filter(employee=current_emp)
 
         context.update({
-            'kpi_claimable': kpi_claimable,
-            'kpi_history': kpi_history,
-            'history_jobs': history_jobs,
+            'kpi_claimable': claimable_jobs.count(),
+            'kpi_history': total_history_count,
             'claimable_jobs': claimable_jobs,
             'waiting_invoice_jobs': waiting_invoice_jobs,
-            'claims': claims,
+            'claims': claims_qs.order_by('-created_at')[:20],
         })
-        # ทั้งผู้จัดการและหัวหน้าแผนก ใช้หน้าจอ supervisor.html เหมือนกัน
         return render(request, 'dashboards/blueprint/supervisor.html', context)
-
     else:
-        # พนักงานเขียนแบบ (Staff)
-        context.update({'kpi_claimable': 0, 'kpi_history': 0})
         return render(request, 'dashboards/blueprint/staff.html', context)
 
 # ==========================================
-# 🌟 [NEW] กระดานแผนกจัดซื้อ (Purchasing Dashboard)
+# 🌟 [UPDATED] กระดานแผนกจัดซื้อ (Purchasing Dashboard)
 # ==========================================
 @login_required
 def purchasing_dashboard(request):
+    from purchasing.models import PurchasePreparation
+
     user_groups = list(request.user.groups.values_list('name', flat=True))
 
     # ผู้จัดการฝ่าย หรือ หัวหน้าแผนกจัดซื้อ
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
     is_supervisor = 'Supervisor_Team' in user_groups and 'Purchasing_Team' in user_groups
 
-    # 1. คำนวณ KPI สำหรับจัดซื้อ
-    # กล่อง 1: งานรอสั่งของ (จำนวน JOB)
-    kpi_waiting_jobs = ProductionOrder.objects.filter(
-        status='WAITING_MATERIALS',
-        is_materials_ordered=False,
-        ppo_ref__isnull=True,
-        is_closed=False
-    ).count()
-
-    # กล่อง 2: ใบเตรียมสั่งซื้อ (PPO) ที่รอทำใบ PO สั่งของจริง
-    # (ดึงจาก PurchasePreparation ที่สถานะเป็น DRAFT หรือ PENDING)
-    from purchasing.models import PurchasePreparation
-    kpi_pending_ppo = PurchasePreparation.objects.filter(status__in=['DRAFT', 'PENDING']).count()
-
-    # 2. ดึงข้อมูลรายการใบสั่งผลิต (JOB) ที่ค้างสั่งของ มาแสดงในตาราง (เหมือนหน้า ppo_prepare เดิม)
-    available_jobs = ProductionOrder.objects.filter(
+    # 1. ดึงรายการใบสั่งผลิต (JOB) ที่ค้างสั่งของ (ยังไม่ได้รวมเข้าใบ PPO)
+    available_jobs = ProductionOrder.objects.select_related(
+        'product', 'salesperson', 'quotation_ref', 'branch'
+    ).filter(
         status='WAITING_MATERIALS',
         is_materials_ordered=False,
         ppo_ref__isnull=True,
         is_closed=False
     ).order_by('code')
+
+    kpi_waiting_jobs = available_jobs.count()
+
+    # 2. ดึงใบเตรียมสั่งซื้อ (PPO) ที่สร้างไว้แล้ว แต่ยังมีรายการ JOB ที่ยังไม่ได้สั่งของจริง (แทนการใช้ฟิลด์ status ที่ไม่มีอยู่)
+    pending_ppos_qs = PurchasePreparation.objects.select_related('created_by').prefetch_related(
+        'production_orders'
+    ).filter(
+        production_orders__is_materials_ordered=False,
+        production_orders__is_closed=False
+    ).distinct().order_by('-created_at')
+
+    kpi_pending_ppo = pending_ppos_qs.count()
 
     context = {
         'is_manager': is_manager,
@@ -443,38 +492,22 @@ def purchasing_dashboard(request):
         'available_jobs': available_jobs,
     }
 
-    # 3. นำระบบประมวลผล PPO (จาก views/inventory.py เดิม) มารวมไว้ในหน้า Dashboard Staff
-    materials_by_supplier = {}
-    ppo_code = ""
-
+    # 3. กรณีพนักงานจัดซื้อกดเลือกรวม JOB เพื่อสร้างใบเตรียมสั่งซื้อ (PPO)
     if request.method == 'POST' and not (is_manager or is_supervisor):
-        # โค้ดส่วนนี้คือการยกเอา Logic อันยอดเยี่ยมของ ppo_prepare มารันตรงนี้ครับ
         selected_job_ids = request.POST.getlist('job_ids')
         if selected_job_ids:
-            # สร้างใบ PPO
             ppo = PurchasePreparation.objects.create(created_by=getattr(request.user, 'employee', None))
             jobs = ProductionOrder.objects.filter(id__in=selected_job_ids)
             ppo.production_orders.set(jobs)
-            ppo_code = ppo.code
+            jobs.update(ppo_ref=ppo)
 
-            # --- (ตรงนี้เจนี่จะละการเขียน Logic การหักลบ Virtual Stock ไว้ก่อน เพื่อไม่ให้รก
-            # เพราะเราสามารถใช้เทคนิค Redirect ไปเรียกใช้ฟังก์ชัน ppo_prepare ของเดิมได้ครับ) ---
-
-    # ==================================
     # 4. เลือกหน้าจอให้ตรงกับตำแหน่ง
-    # ==================================
     if is_manager or is_supervisor:
-        from purchasing.models import PurchasePreparation
-
-        # ดึงรายการใบเตรียมสั่งซื้อ (PPO) ที่พนักงานทำไว้ แต่ยังไม่ได้แปลงเป็น PO จริง
-        pending_ppos = PurchasePreparation.objects.filter(status__in=['DRAFT', 'PENDING']).order_by('-created_at')
-
         context.update({
-            'pending_ppos': pending_ppos,
+            'pending_ppos': pending_ppos_qs,
         })
         return render(request, 'dashboards/purchasing/supervisor.html', context)
     else:
-        # พนักงานจัดซื้อ ใช้หน้าที่มีฟอร์ม ppo_prepare ผสมกับ KPI
         return render(request, 'dashboards/purchasing/staff.html', context)
 
 # ==========================================

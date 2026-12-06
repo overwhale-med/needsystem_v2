@@ -5,7 +5,7 @@ urlpatterns = [
     path('', views.sales_dashboard, name='sales_dashboard'),
     # Dashboard สำหรับทีม Support ฝ่ายขาย
     path('graphic/', views.graphic_dashboard, name='graphic_dashboard'),
-    path('blueprint/', views.blueprint_dashboard, name='blueprint_dashboard'),
+    path('blueprint/', views.blueprint_dashboard, name='sales_blueprint_legacy'),
     path('hub/', views.sales_hub, name='sales_hub'),
     path('convert-quote/<int:qt_id>/', views.convert_quote_to_invoice, name='convert_quote_to_invoice'),
 
@@ -16,6 +16,9 @@ urlpatterns = [
     path('quotation/', views.quotation_list, name='quotation_list'),
     path('quotation/create/', views.quotation_create, name='quotation_create'),
     path('quotation/edit/<int:qt_id>/', views.quotation_edit, name='quotation_edit'),
+    path('quotation/request-blueprint/<int:qt_id>/', views.request_quotation_blueprint, name='request_quotation_blueprint'),
+    path('quotation/<int:qt_id>/price-chat/', views.qt_price_chat_messages_api, name='qt_price_chat_messages_api'),
+    path('quotation/<int:qt_id>/price-chat/send/', views.qt_price_chat_send_api, name='qt_price_chat_send_api'),
     path('quotation/delete-item/<int:item_id>/', views.delete_item, name='delete_item'),
     path('quotation/print/<int:qt_id>/', views.quotation_print, name='quotation_print'),
     path('quotation/approve/<int:qt_id>/', views.quotation_approve, name='quotation_approve'),

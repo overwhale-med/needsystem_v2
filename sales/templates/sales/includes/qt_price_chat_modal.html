@@ -1,0 +1,266 @@
+<!-- 🌟 หน้าต่างแชทปรึกษา/ต่อรองราคาขาย (Sales <-> หัวหน้าสาขา <-> ผู้จัดการ/ผู้บริหาร) 🌟 -->
+<style>
+    .price-chat-body {
+        height: 420px;
+        overflow-y: auto;
+        background-color: #f8fafc;
+        padding: 16px;
+    }
+    .pchat-wrap {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 12px;
+    }
+    .pchat-wrap.me { align-items: flex-end; }
+    .pchat-wrap.other { align-items: flex-start; }
+
+    .pchat-bubble {
+        max-width: 80%;
+        padding: 10px 14px;
+        border-radius: 16px;
+        font-size: 0.88rem;
+        line-height: 1.45;
+        word-break: break-word;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07);
+    }
+    .pchat-wrap.me .pchat-bubble {
+        background: linear-gradient(135deg, #059669 0%, #047857 100%);
+        color: #ffffff;
+        border-bottom-right-radius: 4px;
+    }
+    .pchat-wrap.other .pchat-bubble {
+        background-color: #ffffff;
+        color: #1e293b;
+        border: 1px solid #cbd5e1;
+        border-bottom-left-radius: 4px;
+    }
+    .pchat-meta {
+        font-size: 0.72rem;
+        color: #64748b;
+        margin-bottom: 3px;
+        padding: 0 4px;
+    }
+    .pchat-img-preview {
+        max-width: 220px;
+        max-height: 180px;
+        border-radius: 10px;
+        margin-top: 6px;
+        cursor: pointer;
+        border: 1px solid rgba(0,0,0,0.12);
+        background: #fff;
+    }
+</style>
+
+<div class="modal fade" id="qtPriceChatModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+            <!-- Header -->
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, #065f46 0%, #047857 100%);">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-hand-holding-usd me-2 text-warning"></i>ห้องปรึกษา & อนุมัติราคาขายพิเศษ:
+                        <span class="badge bg-warning text-dark ms-1" id="pchatHeaderQtCode">-</span>
+                    </h6>
+                    <small class="text-white-50" id="pchatHeaderSubInfo"></small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <!-- แถบข้อมูลอ้างอิงต้นทุน BOM & ราคาขายเบื้องต้น -->
+            <div class="px-3 py-2 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background-color: #ecfdf5; font-size: 0.82rem;">
+                <div id="pchatBprInfo" class="text-dark">
+                    <span class="text-muted">กำลังตรวจสอบข้อมูลต้นทุนอ้างอิง...</span>
+                </div>
+                <div>
+                    <span class="text-muted">ยอดสุทธิในใบเสนอราคาปัจจุบัน:</span>
+                    <strong class="text-dark ms-1" id="pchatCurrentTotal">฿ 0.00</strong>
+                </div>
+            </div>
+
+            <!-- พื้นที่สนทนา -->
+            <div class="price-chat-body" id="qtPriceChatContainer">
+                <div class="text-center text-muted py-5">กำลังโหลดประวัติการปรึกษาราคา...</div>
+            </div>
+
+            <!-- ฟอร์มส่งข้อความ -->
+            <div class="modal-footer bg-white border-top p-3 d-block">
+                <form id="qtPriceChatForm" enctype="multipart/form-data" class="m-0">
+                    {% csrf_token %}
+                    <div id="pchatFileSelectedBox" class="small text-success fw-bold mb-2 d-none">
+                        <i class="fas fa-paperclip me-1"></i> <span id="pchatFileName"></span>
+                        <button type="button" class="btn btn-sm text-danger p-0 ms-2" onclick="clearPriceChatAttachment();">ยกเลิกไฟล์</button>
+                    </div>
+                    <div class="input-group">
+                        <label class="btn btn-outline-secondary rounded-start-pill px-3 mb-0 d-flex align-items-center" title="แนบรูปแชทลูกค้าต่อรอง หรือเอกสารประกอบ">
+                            <i class="fas fa-paperclip"></i>
+                            <input type="file" name="attachment" id="pchatAttachmentInput" class="d-none" accept="image/*,.pdf" onchange="showSelectedPriceChatFile(this);">
+                        </label>
+                        <input type="text" name="message" id="pchatMessageInput" class="form-control" placeholder="พิมพ์ขอคำปรึกษาราคา แจ้งยอดที่ลูกค้าต่อรอง หรือพิมพ์อนุมัติราคาที่นี่... (บันทึกเป็นหลักฐาน)" autocomplete="off">
+                        <button type="submit" class="btn btn-success text-white fw-bold rounded-end-pill px-4" id="pchatSendBtn">
+                            <i class="fas fa-paper-plane me-1"></i> ส่งข้อความ
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let activePriceChatQtId = null;
+    let priceChatPollTimer = null;
+
+    function escapePriceChatHtml(text) {
+        if (!text) return '';
+        const div = document.createElement('div');
+        div.innerText = text;
+        return div.innerHTML.replace(/\n/g, '<br>');
+    }
+
+    function showSelectedPriceChatFile(input) {
+        const box = document.getElementById('pchatFileSelectedBox');
+        const nameSpan = document.getElementById('pchatFileName');
+        if (input.files && input.files.length > 0) {
+            nameSpan.textContent = input.files[0].name;
+            box.classList.remove('d-none');
+        } else {
+            box.classList.add('d-none');
+        }
+    }
+
+    function clearPriceChatAttachment() {
+        document.getElementById('pchatAttachmentInput').value = '';
+        document.getElementById('pchatFileSelectedBox').classList.add('d-none');
+    }
+
+    function loadQtPriceChatMessages(scrollToBottom = false) {
+        if (!activePriceChatQtId) return;
+        fetch(`/sales/quotation/${activePriceChatQtId}/price-chat/`)
+            .then(res => res.json())
+            .then(data => {
+                if (!data.success) return;
+                document.getElementById('pchatHeaderQtCode').textContent = data.qt_code;
+                document.getElementById('pchatHeaderSubInfo').textContent = `ลูกค้า: ${data.customer_name} | ผู้ดูแล: ${data.sales_owner}`;
+                document.getElementById('pchatCurrentTotal').textContent = `฿ ${data.grand_total}`;
+
+                const bprInfoEl = document.getElementById('pchatBprInfo');
+                if (data.bpr_summary) {
+                    bprInfoEl.innerHTML = `
+                        <span class="badge bg-dark me-1">${data.bpr_summary.code}</span>
+                        ต้นทุน BOM: <strong class="text-danger me-2">฿ ${data.bpr_summary.rm_cost}</strong>
+                        | ราคาขายเบื้องต้น ((BOMx2)+10%): <strong class="text-success">฿ ${data.bpr_summary.suggested_price}</strong>
+                    `;
+                } else {
+                    bprInfoEl.innerHTML = `<span class="text-muted"><i class="fas fa-info-circle me-1"></i>ใบเสนอราคามาตรฐาน (ไม่มีคำขอถอด BOM พิเศษ)</span>`;
+                }
+
+                document.querySelectorAll(`.js-price-chat-count-${activePriceChatQtId}`).forEach(el => {
+                    el.textContent = data.count;
+                });
+
+                const container = document.getElementById('qtPriceChatContainer');
+                const wasNearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) < 80;
+
+                if (data.messages.length === 0) {
+                    container.innerHTML = `
+                        <div class="text-center text-muted py-5">
+                            <i class="fas fa-comments-dollar fa-3x mb-2 opacity-25"></i>
+                            <div class="fw-bold">ยังไม่มีประวัติการปรึกษาหรือต่อรองราคาขาย</div>
+                            <small>เซลส์ หัวหน้าสาขา และผู้บริหาร สามารถพิมพ์ปรึกษาและเคาะราคาขายร่วมกันได้ที่นี่เพื่อเก็บเป็นหลักฐาน</small>
+                        </div>`;
+                    return;
+                }
+
+                let html = '';
+                data.messages.forEach(m => {
+                    const sideClass = m.is_me ? 'me' : 'other';
+                    let roleBadge = '';
+                    if (m.sender_role === 'MANAGER') {
+                        roleBadge = '<span class="badge bg-danger ms-1" style="font-size: 0.65rem;">ผู้จัดการ/ฝ่ายบริหาร</span>';
+                    } else if (m.sender_role === 'SUPERVISOR') {
+                        roleBadge = '<span class="badge bg-primary ms-1" style="font-size: 0.65rem;">หัวหน้าสาขา</span>';
+                    } else {
+                        roleBadge = '<span class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">พนักงานขาย</span>';
+                    }
+
+                    let attachHtml = '';
+                    if (m.attachment_url) {
+                        if (m.is_image) {
+                            attachHtml = `<div><a href="${m.attachment_url}" target="_blank"><img src="${m.attachment_url}" class="pchat-img-preview" alt="attachment"></a></div>`;
+                        } else {
+                            const linkColor = m.is_me ? 'text-warning' : 'text-success';
+                            attachHtml = `<div class="mt-1"><a href="${m.attachment_url}" target="_blank" class="fw-bold small ${linkColor}"><i class="fas fa-file-pdf me-1"></i>${escapePriceChatHtml(m.attachment_name)}</a></div>`;
+                        }
+                    }
+
+                    html += `
+                        <div class="pchat-wrap ${sideClass}">
+                            <div class="pchat-meta">
+                                <strong>${escapePriceChatHtml(m.sender_name)}</strong> ${roleBadge} • ${m.created_at}
+                            </div>
+                            <div class="pchat-bubble">
+                                ${m.message ? `<div>${escapePriceChatHtml(m.message)}</div>` : ''}
+                                ${attachHtml}
+                            </div>
+                        </div>`;
+                });
+
+                container.innerHTML = html;
+                if (scrollToBottom || wasNearBottom) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            });
+    }
+
+    function openQtPriceChatModal(qtId) {
+        activePriceChatQtId = qtId;
+        document.getElementById('qtPriceChatContainer').innerHTML = '<div class="text-center text-muted py-5"><i class="fas fa-spinner fa-spin me-2"></i>กำลังโหลดประวัติ...</div>';
+        const modalEl = document.getElementById('qtPriceChatModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        loadQtPriceChatMessages(true);
+
+        if (priceChatPollTimer) clearInterval(priceChatPollTimer);
+        priceChatPollTimer = setInterval(() => loadQtPriceChatMessages(false), 5000);
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const modalEl = document.getElementById('qtPriceChatModal');
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                if (priceChatPollTimer) clearInterval(priceChatPollTimer);
+                activePriceChatQtId = null;
+            });
+        }
+
+        const chatForm = document.getElementById('qtPriceChatForm');
+        if (chatForm) {
+            chatForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (!activePriceChatQtId) return;
+
+                const sendBtn = document.getElementById('pchatSendBtn');
+                const formData = new FormData(chatForm);
+                sendBtn.disabled = true;
+
+                fetch(`/sales/quotation/${activePriceChatQtId}/price-chat/send/`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                })
+                .then(res => res.json())
+                .then(data => {
+                    sendBtn.disabled = false;
+                    if (data.success) {
+                        document.getElementById('pchatMessageInput').value = '';
+                        clearPriceChatAttachment();
+                        loadQtPriceChatMessages(true);
+                    } else if (data.error) {
+                        alert(data.error);
+                    }
+                })
+                .catch(() => { sendBtn.disabled = false; });
+            });
+        }
+    });
+</script>

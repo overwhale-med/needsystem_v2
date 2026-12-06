@@ -41,6 +41,16 @@
             </button>
             {% endif %}
 
+            {% if qt.status in 'DRAFT,APPROVED' and not qt.production_orders.exists %}
+            <button type="button" class="btn rounded-pill px-3 ms-2 btn-sm fw-bold shadow-sm text-white" style="background-color: #0284c7;" data-bs-toggle="modal" data-bs-target="#requestBlueprintModal">
+                <i class="fas fa-drafting-compass me-1"></i> ส่งฝ่ายออกแบบ / ขอถอด BOM
+            </button>
+            {% endif %}
+
+            <button type="button" onclick="openQtPriceChatModal({{ qt.id }});" class="btn btn-success rounded-pill px-3 ms-2 btn-sm fw-bold shadow-sm">
+                <i class="fas fa-comments-dollar me-1"></i> ปรึกษา/ต่อรองราคาขาย (<span class="js-price-chat-count-{{ qt.id }}">{{ qt.price_chats.count }}</span>)
+            </button>
+
             {% if qt.status == 'PRODUCTION' or qt.status == 'COMPLETED' %}
             <span class="badge bg-success fs-6 px-3 py-2 ms-2 rounded-pill shadow-sm">
                 <i class="fas fa-industry me-1"></i> ส่งเข้าผลิตแล้ว
@@ -51,7 +61,7 @@
 
     <div class="row g-3">
         <div class="col-lg-4">
-            <div class="card shadow-sm border-0 rounded-3 h-100">
+            <div class="card shadow-sm border-0 rounded-3">
                 <div class="card-header bg-white py-3 border-bottom">
                     <h6 class="m-0 fw-bold text-primary"><i class="fas fa-address-card me-2"></i>ข้อมูลลูกค้า</h6>
                 </div>
@@ -70,6 +80,88 @@
                     </div>
                 </div>
             </div>
+            {% if blueprint_requests %}
+            <div class="card shadow-sm border-0 rounded-3 mt-3" style="border-top: 4px solid #0284c7 !important;">
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="m-0 fw-bold" style="color: #0284c7;"><i class="fas fa-drafting-compass me-2"></i>สถานะงานออกแบบ & ถอด BOM</h6>
+                    <span class="badge bg-dark rounded-pill">{{ blueprint_requests|length }} รายการ</span>
+                </div>
+                <div class="card-body p-3">
+                    {% for bpr in blueprint_requests %}
+                    <div class="p-3 rounded-3 border bg-light {% if not forloop.last %}mb-2{% endif %}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-bold text-dark small">{{ bpr.code }}</span>
+                            {% if bpr.status == 'PENDING_ASSIGN' %}
+                                <span class="badge bg-secondary rounded-pill">รอหัวหน้าจ่ายงาน</span>
+                            {% elif bpr.status == 'IN_DESIGN' or bpr.status == 'REJECTED' %}
+                                <span class="badge bg-info text-dark rounded-pill">กำลังเขียนแบบ/ถอด BOM</span>
+                            {% elif bpr.status == 'WAITING_REVIEW' %}
+                                <span class="badge bg-warning text-dark rounded-pill">รอหัวหน้าตรวจอนุมัติ</span>
+                            {% elif bpr.status == 'APPROVED' %}
+                                <span class="badge bg-success rounded-pill"><i class="fas fa-check me-1"></i>แบบ & BOM อนุมัติแล้ว</span>
+                            {% endif %}
+                        </div>
+                        <div class="small text-muted mb-1"><strong>แบบ:</strong> {{ bpr.custom_model_name }}</div>
+                        <div class="small text-dark mb-2" style="background: #fffbeb; padding: 8px 10px; border-radius: 6px; border-left: 3px solid #f59e0b;">
+                            <div>{{ bpr.sales_brief|linebreaksbr }}</div>
+                            <div class="d-flex justify-content-end mt-2">
+                                <button type="button" onclick="openBprChatModal({{ bpr.id }});" class="btn btn-sm rounded-pill fw-bold px-3 shadow-sm text-white" style="background-color: #0284c7; font-size: 0.75rem;">
+                                    <i class="fas fa-comments me-1"></i> แชทฝ่ายออกแบบ (<span class="js-chat-count-{{ bpr.id }}">{{ bpr.chat_messages.count }}</span>)
+                                </button>
+                            </div>
+                        </div>
+
+                        {% if bpr.assigned_to %}
+                        <div class="small text-muted mb-1">
+                            <i class="fas fa-user-edit me-1"></i>ผู้เขียนแบบ: <strong>{{ bpr.assigned_to.first_name }}</strong>
+                        </div>
+                        {% endif %}
+
+                        {% if bpr.status == 'APPROVED' %}
+                        <div class="mt-2 pt-2 border-top d-flex flex-column gap-1">
+                            <div class="d-flex justify-content-between align-items-center small">
+                                <span class="text-muted fw-bold">ต้นทุนวัตถุดิบ (BOM):</span>
+                                <span class="fw-bold text-danger">฿ {{ bpr.estimated_rm_cost|floatformat:2|intcomma }}</span>
+                            </div>
+
+                            <!-- 🌟 กล่องแสดงราคาขายเบื้องต้น ((BOM x 2) + 10%) 🌟 -->
+                            <div class="p-2 rounded-3 mt-1" style="background-color: #ecfdf5; border: 1px solid #6ee7b7;">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <div class="fw-bold text-success" style="font-size: 0.78rem;">
+                                            <i class="fas fa-tag me-1"></i>ราคาขายเบื้องต้น (แจ้งลูกค้า):
+                                        </div>
+                                        <div class="text-muted" style="font-size: 0.68rem;">สูตร: (ต้นทุน BOM × 2) + 10%</div>
+                                    </div>
+                                    <div class="fw-bold text-success" style="font-size: 1.05rem;">
+                                        ฿ {{ bpr.suggested_selling_price|floatformat:2|intcomma }}
+                                    </div>
+                                </div>
+                                {% if qt.status == 'DRAFT' %}
+                                <button type="button"
+                                        class="btn btn-sm btn-success w-100 rounded-pill fw-bold mt-2 shadow-sm"
+                                        style="font-size: 0.75rem;"
+                                        onclick="applySuggestedPriceToForm('{{ bpr.custom_model_name|escapejs }}', '{{ bpr.suggested_selling_price }}', '{{ bpr.product_id|default:'' }}');">
+                                    <i class="fas fa-arrow-right me-1"></i> ดึงราคานี้ไปใส่ช่องเพิ่มสินค้าหลัก
+                                </button>
+                                {% endif %}
+                            </div>
+
+                            {% if bpr.designer_note %}
+                            <div class="small text-secondary mt-1"><strong>หมายเหตุช่างแบบ:</strong> {{ bpr.designer_note }}</div>
+                            {% endif %}
+                            {% if bpr.blueprint_file %}
+                            <a href="{{ bpr.blueprint_file.url }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill fw-bold mt-1">
+                                <i class="fas fa-file-pdf me-1"></i> เปิดดูไฟล์แบบแปลนที่อนุมัติแล้ว
+                            </a>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
         </div>
 
         <div class="col-lg-8">
@@ -385,6 +477,65 @@
     </div>
 </div>
 
+<!-- 🌟 Modal ส่งคำขอออกแบบ / ปรับแก้แบบแปลน / ถอด BOM เบื้องต้น 🌟 -->
+<div class="modal fade" id="requestBlueprintModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <div class="modal-header text-white border-0 rounded-top-4" style="background-color: #0284c7;">
+                <h5 class="modal-title fw-bold">
+                    <i class="fas fa-drafting-compass me-2"></i>ส่งเรื่องให้ฝ่ายออกแบบ & ประเมิน BOM ({{ qt.code }})
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="{% url 'request_quotation_blueprint' qt.id %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold text-dark small">1. ประเภทคำขอ <span class="text-danger">*</span></label>
+                        <select name="request_type" class="form-select" required>
+                            <option value="MODIFY">ปรับแก้แบบแปลน / เพิ่มรายละเอียดจากแบบบ้านมาตรฐาน</option>
+                            <option value="NEW_DESIGN">ออกแบบบ้านดีไซน์ใหม่ + ขอถอดรายการวัตถุดิบ (BOM) เบื้องต้น</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold text-dark small">2. อ้างอิงรุ่นบ้านมาตรฐาน (กรณีปรับแก้แบบ)</label>
+                        <select name="ref_product_id" class="form-select">
+                            <option value="">-- ไม่ระบุ / เป็นงานดีไซน์ใหม่ทั้งหมด --</option>
+                            {% for p in fg_products %}
+                                <option value="{{ p.id }}" {% if qt.items.first and qt.items.first.product_id == p.id %}selected{% endif %}>
+                                    {{ p.code }} : {{ p.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold text-dark small">3. ชื่อเรียกแบบบ้าน / หัวข้องาน</label>
+                        <input type="text" name="custom_model_name" class="form-control" placeholder="เช่น บ้านนอร์ดิก 3x6 ขยายระเบียง + กั้นห้องน้ำเพิ่ม" value="{% if qt.items.first %}{{ qt.items.first.item_name }}{% endif %}">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold text-dark small">4. รายละเอียดที่ลูกค้าต้องการให้ปรับแก้แบบแปลน <span class="text-danger">*</span></label>
+                        <textarea name="sales_brief" class="form-control" rows="4" placeholder="ระบุขนาด จุดย้ายประตู/หน้าต่าง วัสดุที่เปลี่ยน หรือรายละเอียดที่ต้องการให้ถอด BOM ประเมินราคา..." required></textarea>
+                    </div>
+
+                    <div class="mb-1">
+                        <label class="form-label fw-bold text-dark small">5. แนบรูปสเก็ตช์ / ตัวอย่างแบบจากลูกค้า (ถ้ามี)</label>
+                        <input type="file" name="sales_attachment" class="form-control" accept=".pdf,image/*">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-0 rounded-bottom-4">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn text-white rounded-pill px-4 fw-bold shadow-sm" style="background-color: #0284c7;">
+                        <i class="fas fa-paper-plane me-1"></i> ส่งเรื่องเข้าแผนกออกแบบ
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 <link href="https://cdn.jsdelivr.net/npm/@ttskch/select2-bootstrap4-theme@x.x.x/dist/select2-bootstrap4.min.css" rel="stylesheet">
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
@@ -612,4 +763,19 @@
 
     });
 </script>
+<script>
+    function applySuggestedPriceToForm(modelName, suggestedPrice, refProductId) {
+        $('#box-upsale').slideUp();
+        $('#box-main-product').slideDown();
+        if (refProductId) {
+            $('#input_product_id').val(refProductId);
+        }
+        $('#input_name').val(modelName);
+        let num = parseFloat(suggestedPrice) || 0;
+        $('#input_price').val(num.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+        $('html, body').animate({ scrollTop: $('#box-main-product').offset().top - 80 }, 300);
+    }
+</script>
+{% include 'manufacturing/includes/bpr_chat_modal.html' %}
+{% include 'sales/includes/qt_price_chat_modal.html' %}
 {% endblock %}

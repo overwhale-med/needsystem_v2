@@ -1,0 +1,292 @@
+{% extends 'core/base.html' %}
+{% load humanize %}
+
+{% block content %}
+<style>
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
+    .sales-brief-box {
+        background-color: #fffbeb;
+        border: 1px solid #fde68a;
+        border-left: 5px solid #f59e0b;
+    }
+    .reject-alert-box {
+        background-color: #fef2f2;
+        border: 1px solid #fecaca;
+        border-left: 5px solid #ef4444;
+    }
+</style>
+
+<div class="container-fluid py-3 px-4">
+    <!-- 🌟 Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h4 class="fw-bold mb-0 text-dark">
+                <i class="fas fa-pencil-ruler me-2" style="color: #7c3aed;"></i>ออกแบบ & ประเมิน BOM ก่อนมัดจำ:
+                <span class="badge" style="background-color: #7c3aed;">{{ bp_req.code }}</span>
+            </h4>
+            <span class="badge bg-light text-dark border px-3 py-2">
+                อ้างอิงใบเสนอราคา: <strong>{{ bp_req.quotation.code }}</strong>
+            </span>
+            <span class="badge rounded-pill px-3 py-2 {% if bp_req.status == 'APPROVED' %}bg-success{% elif bp_req.status == 'WAITING_REVIEW' %}bg-warning text-dark{% elif bp_req.status == 'REJECTED' %}bg-danger{% else %}bg-info text-dark{% endif %}">
+                {{ bp_req.get_status_display }}
+            </span>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'bom_list' %}" target="_blank" class="btn btn-outline-dark rounded-pill px-3 shadow-sm fw-bold bg-white">
+                <i class="fas fa-book me-1"></i> ดูคลังสูตร BOM มาตรฐาน
+            </a>
+            <a href="{% url 'blueprint_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 shadow-sm fw-bold bg-white">
+                <i class="fas fa-arrow-left me-1"></i> กลับกระดานแบบแปลน
+            </a>
+        </div>
+    </div>
+
+    {% if bp_req.status == 'REJECTED' and bp_req.reject_reason %}
+    <div class="reject-alert-box rounded-4 p-3 mb-3 shadow-sm">
+        <div class="fw-bold text-danger mb-1"><i class="fas fa-exclamation-circle me-1"></i> หัวหน้าแผนกตีกลับให้แก้ไข:</div>
+        <div class="text-dark small">{{ bp_req.reject_reason }}</div>
+    </div>
+    {% endif %}
+
+    <div class="row g-3">
+        <!-- 📐 ฝั่งซ้าย: ไฟล์แบบแปลนที่ออกแบบเสร็จ + ไฟล์สเก็ตช์จากเซลส์ -->
+        <div class="col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100 bg-white d-flex flex-column">
+                <div class="card-header bg-dark text-white border-0 py-3 rounded-top-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h6 class="fw-bold m-0"><i class="fas fa-file-pdf me-2 text-warning"></i>ไฟล์แบบแปลนฉบับออกแบบใหม่ / ปรับแก้ให้ลูกค้า</h6>
+                    <div class="d-flex gap-2">
+                        {% if bp_req.sales_attachment %}
+                            <a href="{{ bp_req.sales_attachment.url }}" target="_blank" class="btn btn-sm btn-warning text-dark rounded-pill fw-bold">
+                                <i class="fas fa-paperclip me-1"></i> ดูไฟล์สเก็ตช์จากเซลส์
+                            </a>
+                        {% endif %}
+                        {% if bp_req.blueprint_file %}
+                            <a href="{{ bp_req.blueprint_file.url }}" target="_blank" class="btn btn-sm btn-light text-dark rounded-pill fw-bold">
+                                <i class="fas fa-external-link-alt me-1"></i> เปิดจอใหญ่
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+
+                {% if bp_req.status != 'APPROVED' or is_manager or is_supervisor %}
+                <div class="p-3 bg-light border-bottom">
+                    <form action="{% url 'upload_blueprint_request_file' bp_req.id %}" method="POST" enctype="multipart/form-data" class="row g-2 align-items-center m-0">
+                        {% csrf_token %}
+                        <div class="col-sm-8">
+                            <input type="file" name="blueprint_file" class="form-control form-control-sm" accept=".pdf,image/*" required>
+                        </div>
+                        <div class="col-sm-4 d-grid">
+                            <button type="submit" class="btn btn-sm fw-bold rounded-pill text-white shadow-sm" style="background-color: #7c3aed;">
+                                <i class="fas fa-cloud-upload-alt me-1"></i> อัปโหลดแบบแปลน
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                {% endif %}
+
+                <div class="card-body p-0 flex-grow-1" style="min-height: 600px; background-color: #525659;">
+                    {% if bp_req.blueprint_file %}
+                        <iframe src="{{ bp_req.blueprint_file.url }}" width="100%" height="100%" style="min-height: 600px; border: none;"></iframe>
+                    {% else %}
+                        <div class="d-flex flex-column justify-content-center align-items-center h-100 text-white opacity-75 py-5" style="min-height: 600px;">
+                            <i class="fas fa-drafting-compass fa-4x mb-3"></i>
+                            <h5 class="fw-bold">ยังไม่ได้อัปโหลดไฟล์แบบแปลนฉบับออกแบบ</h5>
+                            <small>เมื่อวาดแบบเสร็จแล้ว กรุณาอัปโหลดไฟล์ PDF หรือรูปภาพจากช่องด้านบน</small>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- 🧱 ฝั่งขวา: บรีฟจากเซลส์ + ถอดรายการ BOM ประเมินต้นทุน -->
+        <div class="col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100 bg-white d-flex flex-column" style="border-top: 4px solid #7c3aed !important;">
+                <div class="card-body p-4 flex-grow-1 d-flex flex-column">
+
+                    <!-- ข้อมูลลูกค้าและเซลส์ -->
+                    <div class="row mb-3 bg-light p-3 rounded-3 border g-2">
+                        <div class="col-sm-5">
+                            <small class="text-muted d-block fw-bold" style="font-size: 0.72rem;">หัวข้อแบบบ้าน / รุ่นที่อ้างอิง</small>
+                            <div class="fw-bold text-dark">{{ bp_req.custom_model_name }}</div>
+                            <span class="badge bg-secondary bg-opacity-10 text-dark border mt-1">{{ bp_req.get_request_type_display }}</span>
+                        </div>
+                        <div class="col-sm-4 border-start ps-3">
+                            <small class="text-muted d-block fw-bold" style="font-size: 0.72rem;">ลูกค้า / ใบเสนอราคา</small>
+                            <div class="fw-bold text-dark small">{{ bp_req.quotation.customer_name|default:"-" }}</div>
+                            <div class="small text-muted">วันที่ขอ: {{ bp_req.created_at|date:"d/m/Y H:i" }}</div>
+                        </div>
+                        <div class="col-sm-3 border-start ps-3">
+                            <small class="text-muted d-block fw-bold" style="font-size: 0.72rem;">เซลส์ผู้ส่งเรื่อง</small>
+                            <div class="fw-bold small" style="color: #0284c7;">{{ bp_req.requested_by.first_name|default:"ไม่ระบุ" }}</div>
+                            <div class="small text-muted">ผู้รับผิดชอบ: <strong>{{ bp_req.assigned_to.first_name|default:"รอจ่ายงาน" }}</strong></div>
+                        </div>
+                    </div>
+
+                    <!-- กล่องบรีฟจากเซลส์ + ปุ่มเปิดห้องแชท -->
+                    <div class="sales-brief-box rounded-3 p-3 mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <div class="fw-bold" style="color: #b45309; font-size: 0.85rem;">
+                                <i class="fas fa-comment-dots me-1"></i> รายละเอียดที่ลูกค้าต้องการ (บรีฟจากเซลส์):
+                            </div>
+                            <button type="button" onclick="openBprChatModal({{ bp_req.id }});" class="btn btn-sm rounded-pill fw-bold px-3 text-white shadow-sm" style="background-color: #0284c7;">
+                                <i class="fas fa-comments me-1"></i> เปิดแชทคุยกับเซลส์ (<span class="js-chat-count-{{ bp_req.id }}">{{ bp_req.chat_messages.count }}</span>)
+                            </button>
+                        </div>
+                        <div class="text-dark small">{{ bp_req.sales_brief|linebreaksbr }}</div>
+                    </div>
+
+                    <!-- ส่วนหัวตาราง BOM และสรุปต้นทุนวัตถุดิบ -->
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                        <div>
+                            <h6 class="fw-bold text-dark m-0">
+                                <i class="fas fa-cubes me-2" style="color: #7c3aed;"></i>ถอดรายการวัตถุดิบประเมินราคา (BOM)
+                            </h6>
+                            <small class="text-danger fw-bold">รวมต้นทุนวัตถุดิบ (RM): ฿ {{ total_rm_cost|floatformat:2|intcomma }}</small>
+                        </div>
+                        {% if not items and has_bom and bp_req.status != 'APPROVED' %}
+                            <form action="{% url 'load_bpr_standard_bom' bp_req.id %}" method="POST" class="m-0">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-info text-dark fw-bold rounded-pill shadow-sm">
+                                    <i class="fas fa-download me-1"></i> ดึงสูตรมาตรฐานมาปรับแก้
+                                </button>
+                            </form>
+                        {% endif %}
+                    </div>
+
+                    {% if bp_req.status != 'APPROVED' %}
+                    <div class="bg-light p-2 rounded-3 border mb-3">
+                        <form action="{% url 'add_bpr_material' bp_req.id %}" method="POST" class="row g-2 align-items-center m-0">
+                            {% csrf_token %}
+                            <div class="col-md-7">
+                                <select name="raw_material" class="form-select form-select-sm select2 w-100" required>
+                                    <option value="">-- ค้นหาวัตถุดิบเพื่อใส่ใน BOM --</option>
+                                    {% for rm in raw_materials %}
+                                        <option value="{{ rm.id }}">{{ rm.code }} : {{ rm.name }} (฿{{ rm.cost_price|floatformat:2|intcomma }})</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input type="number" name="quantity" class="form-control form-control-sm text-center" step="0.01" min="0.01" placeholder="จำนวน" required>
+                            </div>
+                            <div class="col-md-2 d-grid">
+                                <button type="submit" class="btn btn-dark btn-sm rounded-pill fw-bold shadow-sm"><i class="fas fa-plus"></i> เพิ่ม</button>
+                            </div>
+                        </form>
+                    </div>
+                    {% endif %}
+
+                    <!-- ตารางรายการ BOM -->
+                    <div class="table-responsive border rounded-3 mb-3 flex-grow-1" style="max-height: 230px; overflow-y: auto;">
+                        <table class="table table-hover align-middle mb-0 text-sm">
+                            <thead class="bg-light sticky-top">
+                                <tr>
+                                    <th class="ps-3">รหัส / ชื่อวัตถุดิบ</th>
+                                    <th class="text-end">จำนวน</th>
+                                    <th class="text-end pe-3">ต้นทุนรวม (฿)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in items %}
+                                <tr>
+                                    <td class="ps-3">
+                                        <div class="fw-bold text-dark" style="font-size: 0.84rem;">{{ item.raw_material.name }}</div>
+                                        <small class="text-muted">{{ item.raw_material.code }}</small>
+                                    </td>
+                                    <td class="text-end fw-bold" style="color: #0284c7;">{{ item.quantity|floatformat:2|intcomma }}</td>
+                                    <td class="pe-3 text-end">
+                                        <span class="fw-bold text-dark me-2">{{ item.line_cost|floatformat:2|intcomma }}</span>
+                                        {% if bp_req.status != 'APPROVED' %}
+                                        <form action="{% url 'delete_bpr_material' item.id %}" method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-sm btn-outline-danger border-0 py-0 px-1" onclick="return confirm('ลบรายการนี้?');">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="3" class="text-center py-4 text-muted">
+                                        ยังไม่มีรายการวัตถุดิบในคำขอนี้
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- แผงปุ่มส่งตรวจ / อนุมัติส่งกลับเซลส์ -->
+                    <div class="mt-auto pt-2 border-top">
+                        {% if bp_req.status == 'APPROVED' %}
+                            <div class="alert alert-success text-center rounded-pill fw-bold mb-0 py-2">
+                                <i class="fas fa-check-circle me-1"></i> อนุมัติส่งกลับไปยังใบเสนอราคา {{ bp_req.quotation.code }} เรียบร้อยแล้ว ({{ bp_req.approved_at|date:"d/m/Y H:i" }})
+                            </div>
+                        {% elif not items %}
+                            <div class="alert alert-warning text-center rounded-4 fw-bold border-warning mb-0 py-2">
+                                <i class="fas fa-exclamation-triangle me-1"></i> กรุณาถอดรายการวัตถุดิบ (BOM) อย่างน้อย 1 รายการก่อนส่งตรวจหรืออนุมัติ
+                            </div>
+                        {% elif is_manager or is_supervisor %}
+                            <form method="POST" action="{% url 'approve_blueprint_request' bp_req.id %}" class="mb-2">
+                                {% csrf_token %}
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text bg-light fw-bold">หมายเหตุถึงเซลส์</span>
+                                    <input type="text" name="designer_note" class="form-control" value="{{ bp_req.designer_note }}" placeholder="เช่น ต้นทุนวัสดุเพิ่มจากรุ่นปกติ 12,500 บาท แนะนำบวกเพิ่มในช่องงานเสริม">
+                                </div>
+                                <div class="row g-2">
+                                    <div class="col-sm-8">
+                                        <button type="submit" class="btn btn-success w-100 rounded-pill fw-bold py-2 shadow-sm" onclick="return confirm('ยืนยันอนุมัติแบบแปลนและยอดประเมิน BOM ส่งกลับให้ฝ่ายขายใช่หรือไม่?');">
+                                            <i class="fas fa-check-double me-1"></i> อนุมัติแบบ & ส่งยอด BOM กลับให้เซลส์
+                                        </button>
+                                    </div>
+                                    <div class="col-sm-4">
+                                        <button type="button" class="btn btn-outline-danger w-100 rounded-pill fw-bold py-2" data-bs-toggle="collapse" data-bs-target="#bprRejectBox">
+                                            <i class="fas fa-undo me-1"></i> ตีกลับลูกน้อง
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+
+                            <div class="collapse mt-2" id="bprRejectBox">
+                                <form method="POST" action="{% url 'reject_blueprint_request' bp_req.id %}" class="bg-light p-3 rounded-3 border border-danger">
+                                    {% csrf_token %}
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" name="reject_reason" class="form-control" placeholder="ระบุสิ่งที่ต้องให้ลูกน้องแก้แบบหรือปรับ BOM..." required>
+                                        <button type="submit" class="btn btn-danger fw-bold px-3">ยืนยันตีกลับ</button>
+                                    </div>
+                                </form>
+                            </div>
+                        {% else %}
+                            <form method="POST" action="{% url 'submit_blueprint_request' bp_req.id %}">
+                                {% csrf_token %}
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text bg-light fw-bold">หมายเหตุส่งหัวหน้า/เซลส์</span>
+                                    <input type="text" name="designer_note" class="form-control" value="{{ bp_req.designer_note }}" placeholder="สรุปรายละเอียดที่แก้แบบ หรือวัสดุที่เพิ่ม...">
+                                </div>
+                                <button type="submit" class="btn text-white w-100 rounded-pill fw-bold py-2 shadow" style="background-color: #7c3aed;" onclick="return confirm('ยืนยันส่งแบบแปลนและรายการ BOM ให้หัวหน้าแผนกตรวจใช่หรือไม่?');">
+                                    <i class="fas fa-paper-plane me-1"></i> ส่งแบบ & BOM ให้หัวหน้าตรวจสอบ
+                                </button>
+                            </form>
+                        {% endif %}
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/@ttskch/select2-bootstrap4-theme@x.x.x/dist/select2-bootstrap4.min.css" rel="stylesheet">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+    $(document).ready(function() {
+        $('.select2').select2({ theme: 'bootstrap4', width: '100%' });
+    });
+</script>
+{% include 'manufacturing/includes/bpr_chat_modal.html' %}
+{% endblock %}

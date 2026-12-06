@@ -478,3 +478,75 @@ class CommissionAllocation(models.Model):
     def __str__(self):
         recipient = self.employee.first_name if self.employee else f"กองกลางสาขา"
         return f"{self.claim.code} -> {recipient} (฿{self.amount})"
+
+# ==========================================
+# 🌟 [NEW] ตารางเก็บประวัติแชทปรึกษา/ต่อรองราคาขาย (Sales <-> หัวหน้าสาขา <-> ผู้บริหาร) 🌟
+# ==========================================
+class QuotationPriceChat(models.Model):
+    ROLE_CHOICES = [
+        ('SALES', 'พนักงานขาย'),
+        ('SUPERVISOR', 'หัวหน้าสาขา'),
+        ('MANAGER', 'ผู้จัดการ / ฝ่ายบริหาร'),
+    ]
+
+    quotation = models.ForeignKey(
+        Quotation,
+        related_name='price_chats',
+        on_delete=models.CASCADE,
+        verbose_name="อ้างอิงใบเสนอราคา"
+    )
+    sender_user = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        verbose_name="บัญชีผู้ส่ง"
+    )
+    sender_employee = models.ForeignKey(
+        Employee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name="พนักงานผู้ส่ง"
+    )
+    sender_role = models.CharField(
+        max_length=20,
+        choices=ROLE_CHOICES,
+        default='SALES',
+        verbose_name="ตำแหน่งผู้ส่ง"
+    )
+    message = models.TextField(blank=True, verbose_name="ข้อความปรึกษาราคา")
+    attachment = models.FileField(
+        upload_to='quotation_price_chat/%Y/%m/',
+        null=True,
+        blank=True,
+        verbose_name="รูปภาพ/หลักฐานการต่อรอง"
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="วันเวลาที่บันทึก")
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = "ประวัติแชทปรึกษาราคาขาย"
+        verbose_name_plural = "ประวัติแชทปรึกษาราคาขาย"
+
+    def __str__(self):
+        sender = self.sender_employee.first_name if self.sender_employee else "ระบบ"
+        return f"[{self.quotation.code}] {sender}: {self.message[:30]}"
+
+class QuotationPriceChatRead(models.Model):
+    """เก็บเวลาที่แต่ละ User เปิดอ่านห้องแชทปรึกษาราคาขายล่าสุด (แยกตามรายคน)"""
+    quotation = models.ForeignKey(
+        Quotation,
+        related_name='price_chat_reads',
+        on_delete=models.CASCADE
+    )
+    user = models.ForeignKey(
+        'auth.User',
+        related_name='qt_price_chat_reads',
+        on_delete=models.CASCADE
+    )
+    last_read_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('quotation', 'user')
+        verbose_name = "สถานะการอ่านแชทราคาขาย"
+        verbose_name_plural = "สถานะการอ่านแชทราคาขาย"

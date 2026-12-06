@@ -3,6 +3,7 @@ from django.utils import timezone
 from inventory.models import Product
 from hr.models import Employee
 import datetime
+from decimal import Decimal
 
 # ==========================================
 # 🌟 ตารางสำหรับเก็บข้อมูลหน้าร้าน (Sales Team) 🌟
@@ -234,6 +235,7 @@ class ProductionOrder(models.Model):
     is_materials_ordered = models.BooleanField(default=False, verbose_name="สั่งซื้อวัตถุดิบแล้ว")
     ppo_ref = models.CharField(max_length=20, blank=True, null=True, verbose_name="เลขที่ใบ PPO ที่ผูกไว้") # 🌟 [NEW] เพิ่มช่องเก็บรหัส PPO
 
+    blueprint_assignee = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_job_blueprints', verbose_name="ผู้รับผิดชอบเขียนแบบ/BOM")
     blueprint_approved_by = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_blueprints', verbose_name="ผู้อนุมัติแบบแปลน")
     blueprint_approved_at = models.DateTimeField(null=True, blank=True, verbose_name="เวลาที่อนุมัติแบบแปลน")
     blueprint_claim = models.ForeignKey(BlueprintClaim, on_delete=models.SET_NULL, null=True, blank=True, related_name='production_orders', verbose_name="ใบตั้งเบิกผลงาน")
@@ -733,3 +735,152 @@ class DeliveryMedia(models.Model):
 
     def __str__(self):
         return f"จัดส่ง - {self.production_order.code}"
+
+# ==========================================
+# 🌟 [NEW] ตารางคำขอออกแบบ/ปรับแก้แบบแปลน & ถอด BOM ก่อนมัดจำ (จากใบเสนอราคา) 🌟
+# ==========================================
+class BlueprintRequest(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING_ASSIGN', 'รอหัวหน้าจ่ายงาน'),
+        ('IN_DESIGN', 'กำลังเขียนแบบ / ถอด BOM'),
+        ('WAITING_REVIEW', 'รอหัวหน้าตรวจแบบ & BOM'),
+        ('APPROVED', 'อนุมัติส่งกลับฝ่ายขายแล้ว'),
+        ('REJECTED', 'ตีกลับให้แก้ไข'),
+    ]
+    REQUEST_TYPE_CHOICES = [
+        ('MODIFY', 'ปรับแก้แบบแปลนจากรุ่นมาตรฐาน'),
+        ('NEW_DESIGN', 'ออกแบบดีไซน์ใหม่ + ถอด BOM เบื้องต้น'),
+    ]
+
+    code = models.CharField(max_length=25, unique=True, blank=True, verbose_name="เลขที่คำขอออกแบบ")
+    quotation = models.ForeignKey('sales.Quotation', on_delete=models.CASCADE, related_name='blueprint_requests', verbose_name="อ้างอิงใบเสนอราคา")
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="แบบบ้านอ้างอิง (ถ้ามี)")
+    custom_model_name = models.CharField(max_length=200, blank=True, verbose_name="ชื่อแบบดีไซน์ใหม่ / รุ่นที่ขอแก้")
+    request_type = models.CharField(max_length=20, choices=REQUEST_TYPE_CHOICES, default='MODIFY', verbose_name="ประเภทงาน")
+
+    sales_brief = models.TextField(verbose_name="รายละเอียดที่ลูกค้าต้องการ (บรีฟจากเซลส์)")
+    sales_attachment = models.FileField(upload_to='blueprint_req_refs/%Y/%m/', null=True, blank=True, verbose_name="ไฟล์สเก็ตช์/รูปอ้างอิงจากเซลส์")
+
+    blueprint_file = models.FileField(upload_to='blueprint_req_results/%Y/%m/', null=True, blank=True, verbose_name="ไฟล์แบบแปลนฉบับออกแบบเสร็จ")
+    designer_note = models.TextField(blank=True, verbose_name="หมายเหตุจากทีมออกแบบถึงเซลส์")
+    reject_reason = models.TextField(blank=True, verbose_name="เหตุผลที่หัวหน้าตีกลับให้แก้ไข")
+
+    requested_by = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_blueprint_requests', verbose_name="เซลส์ผู้ส่งเรื่อง")
+    assigned_to = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_blueprint_requests', verbose_name="พนักงานออกแบบที่รับผิดชอบ")
+    approved_by = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_blueprint_requests', verbose_name="หัวหน้าผู้อนุมัติ")
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING_ASSIGN', verbose_name="สถานะงานออกแบบ")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="วันที่ส่งเรื่อง")
+    assigned_at = models.DateTimeField(null=True, blank=True, verbose_name="วันที่มอบหมายงาน")
+    approved_at = models.DateTimeField(null=True, blank=True, verbose_name="วันที่อนุมัติแบบ")
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "คำขอออกแบบก่อนมัดจำ (Pre-Sale Blueprint)"
+        verbose_name_plural = "คำขอออกแบบก่อนมัดจำ (Pre-Sale Blueprints)"
+
+    def __str__(self):
+        return f"{self.code} ({self.quotation.code})"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            now = timezone.now()
+            thai_year = (now.year + 543) % 100
+            prefix = f"BPR-{thai_year:02d}{now.strftime('%m')}"
+            last = BlueprintRequest.objects.filter(code__startswith=prefix).order_by('code').last()
+            seq = int(last.code.split('-')[-1]) + 1 if last else 1
+            self.code = f"{prefix}-{seq:03d}"
+        super().save(*args, **kwargs)
+
+    @property
+    def estimated_rm_cost(self):
+        from decimal import Decimal
+        total = sum(
+            (Decimal(str(item.quantity)) * (item.raw_material.cost_price or Decimal('0.00')))
+            for item in self.bom_items.select_related('raw_material').all()
+        )
+        return total if isinstance(total, Decimal) else Decimal('0.00')
+
+    @property
+    def suggested_selling_price(self):
+        """คำนวณราคาขายเบื้องต้น = (ต้นทุนวัตถุดิบ BOM x 2) + 10%"""
+        from decimal import Decimal
+        rm_cost = self.estimated_rm_cost or Decimal('0.00')
+        base_double = rm_cost * Decimal('2.00')
+        return (base_double * Decimal('1.10')).quantize(Decimal('0.01'))
+
+
+class BlueprintRequestItem(models.Model):
+    request = models.ForeignKey(BlueprintRequest, related_name='bom_items', on_delete=models.CASCADE, verbose_name="อ้างอิงคำขอออกแบบ")
+    raw_material = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name="วัตถุดิบ (RM)")
+    quantity = models.DecimalField(max_digits=10, decimal_places=4, verbose_name="จำนวนที่ใช้")
+    is_additional = models.BooleanField(default=True, verbose_name="รายการเพิ่มเติม/ถอดใหม่")
+
+    def __str__(self):
+        return f"{self.request.code} - {self.raw_material.name}"
+
+# ==========================================
+# 🌟 [NEW] ตารางเก็บประวัติแชทสั่งงาน/ปรับแก้แบบ (Sales <-> Blueprint) 🌟
+# ==========================================
+class BlueprintRequestMessage(models.Model):
+    request = models.ForeignKey(
+        BlueprintRequest,
+        related_name='chat_messages',
+        on_delete=models.CASCADE,
+        verbose_name="อ้างอิงคำขอออกแบบ"
+    )
+    sender_user = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        verbose_name="บัญชีผู้ส่ง"
+    )
+    sender_employee = models.ForeignKey(
+        Employee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name="พนักงานผู้ส่ง"
+    )
+    sender_role = models.CharField(
+        max_length=20,
+        choices=[('SALES', 'ฝ่ายขาย'), ('BLUEPRINT', 'ฝ่ายออกแบบ'), ('MANAGER', 'ผู้บริหาร')],
+        default='SALES',
+        verbose_name="ฝั่งผู้ส่ง"
+    )
+    message = models.TextField(blank=True, verbose_name="ข้อความสนทนา")
+    attachment = models.FileField(
+        upload_to='blueprint_chat/%Y/%m/',
+        null=True,
+        blank=True,
+        verbose_name="ไฟล์แนบ/รูปภาพประกอบ"
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="วันเวลาที่ส่ง")
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = "ประวัติแชทคำขอออกแบบ"
+        verbose_name_plural = "ประวัติแชทคำขอออกแบบ"
+
+    def __str__(self):
+        sender = self.sender_employee.first_name if self.sender_employee else "ระบบ"
+        return f"[{self.request.code}] {sender}: {self.message[:30]}"
+
+class BlueprintRequestChatRead(models.Model):
+    """เก็บเวลาที่แต่ละ User เปิดอ่านห้องแชทแบบแปลน (BPR) ล่าสุด (แยกตามรายคน)"""
+    request = models.ForeignKey(
+        BlueprintRequest,
+        related_name='chat_reads',
+        on_delete=models.CASCADE
+    )
+    user = models.ForeignKey(
+        'auth.User',
+        related_name='bpr_chat_reads',
+        on_delete=models.CASCADE
+    )
+    last_read_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('request', 'user')
+        verbose_name = "สถานะการอ่านแชทแบบแปลน"
+        verbose_name_plural = "สถานะการอ่านแชทแบบแปลน"

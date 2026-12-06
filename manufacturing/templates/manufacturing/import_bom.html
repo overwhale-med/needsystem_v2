@@ -1,42 +1,55 @@
 {% extends 'core/base.html' %}
 
 {% block content %}
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนสำหรับฝ่ายปฏิบัติการ */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
 <div class="container py-5">
     <div class="row justify-content-center">
-        <div class="col-md-6">
-            <div class="card border-0 shadow-lg rounded-4">
-                <div class="card-header bg-success text-white py-3 text-center">
-                    <h5 class="mb-0 fw-bold"><i class="fas fa-file-excel me-2"></i>นำเข้าสูตรผลิต (BOM) ผ่าน Excel</h5>
+        <div class="col-md-7 col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                <div class="card-header bg-success text-white py-3 text-center border-0">
+                    <h5 class="mb-0 fw-bold"><i class="fas fa-file-excel me-2"></i>นำเข้าสูตรผลิตมาตรฐาน (BOM) ผ่าน Excel</h5>
                 </div>
                 <div class="card-body p-4">
-                    <div class="alert alert-info small mb-3">
-                        <h6 class="fw-bold">📢 คำแนะนำการเตรียมไฟล์:</h6>
+                    <div class="alert alert-info small rounded-3 border-0 mb-3">
+                        <h6 class="fw-bold mb-2"><i class="fas fa-info-circle me-1"></i> คำแนะนำการเตรียมไฟล์ Excel:</h6>
                         <ul class="mb-0">
-                            <li>ไฟล์ต้องมีคอลัมน์ชื่อ: <strong>FG SKU</strong>, <strong>RM SKU</strong>, <strong>Quantity</strong></li>
-                            <li><strong>FG SKU:</strong> รหัสสินค้าบ้านน็อคดาวน์ (เช่น SST1)</li>
-                            <li><strong>RM SKU:</strong> รหัสวัตถุดิบ (เช่น PA01)</li>
+                            <li>ไฟล์ต้องมีคอลัมน์หัวตารางชื่อ: <strong>FG SKU</strong>, <strong>RM SKU</strong>, <strong>Quantity</strong></li>
+                            <li><strong>FG SKU:</strong> รหัสแบบบ้านน็อคดาวน์สำเร็จรูป (เช่น SD129, ND169)</li>
+                            <li><strong>RM SKU:</strong> รหัสวัตถุดิบในคลัง (เช่น RM-6910-001)</li>
                             <li><strong>Quantity:</strong> จำนวนที่ใช้ต่อ 1 หลัง</li>
                         </ul>
                     </div>
 
-                    <!-- 🌟 [NEW] ปุ่มดาวน์โหลดไฟล์แม่แบบ 🌟 -->
                     <div class="text-center mb-4">
-                        <a href="{% url 'download_bom_template' %}" class="btn btn-outline-primary rounded-pill shadow-sm fw-bold px-4">
-                            <i class="fas fa-download me-2"></i> ดาวน์โหลดไฟล์แม่แบบ (Template)
+                        <a href="{% url 'download_bom_template' %}" class="btn btn-outline-dark rounded-pill shadow-sm fw-bold px-4">
+                            <i class="fas fa-download me-2 text-success"></i> ดาวน์โหลดไฟล์แม่แบบ (Template)
                         </a>
                     </div>
 
                     <form method="post" enctype="multipart/form-data">
                         {% csrf_token %}
                         <div class="mb-4">
-                            <label class="form-label fw-bold">เลือกไฟล์ Excel (.xlsx)</label>
+                            <label class="form-label fw-bold text-dark">เลือกไฟล์ Excel (.xlsx)</label>
                             <input type="file" name="excel_file" class="form-control" accept=".xlsx, .xls" required>
                         </div>
                         <div class="d-grid gap-2">
                             <button type="submit" class="btn btn-success btn-lg fw-bold rounded-pill shadow-sm">
-                                <i class="fas fa-upload me-2"></i> เริ่มการนำเข้าข้อมูล
+                                <i class="fas fa-upload me-2"></i> เริ่มการนำเข้าข้อมูลสูตร BOM
                             </button>
-                            <a href="{% url 'inventory_dashboard' %}" class="btn btn-light text-muted rounded-pill">ยกเลิก</a>
+                            <div class="d-flex gap-2 mt-1">
+                                <a href="{% url 'bom_list' %}" class="btn btn-light border text-dark fw-bold rounded-pill w-50">
+                                    กลับคลังสูตร BOM
+                                </a>
+                                <a href="{{ back_url }}" class="btn btn-outline-secondary fw-bold rounded-pill w-50">
+                                    {{ back_label }}
+                                </a>
+                            </div>
                         </div>
                     </form>
                 </div>

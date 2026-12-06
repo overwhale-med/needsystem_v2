@@ -48,6 +48,17 @@
             </div>
         </div>
         <div class="d-flex gap-2 flex-wrap justify-content-end">
+            <!-- 🌟 ปุ่มกระดิ่งแจ้งเตือนข้อความแชท (แบบแปลน & ปรึกษาราคา) 🌟 -->
+            <button type="button" id="dash-chat-bell-btn"
+                    class="btn rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center position-relative"
+                    style="background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); color: #ffffff; border: none;"
+                    data-bs-toggle="modal" data-bs-target="#dashboardChatCenterModal">
+                <i class="fas fa-comments me-2"></i> ข้อความแชท
+                <span id="dash-chat-unread-badge"
+                      class="badge bg-danger text-white rounded-pill ms-2 px-2 py-1 shadow-sm"
+                      style="display: none; font-size: 0.75rem;">0</span>
+            </button>
+
             <a href="{% url 'crm_board' %}" class="btn btn-quick-info rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-headset me-2"></i> ระบบ CRM
             </a>
@@ -149,6 +160,7 @@
                 </div>
             </div>
         </div>
+    </div> <!-- 🌟 เติมบรรทัดนี้เพื่อปิด row ของกล่องค้นหาครับ -->
 
     <div class="row mb-4">
         <div class="col-12">
@@ -273,6 +285,9 @@
             // 🌟 [NEW] นำยอดรายได้สะสมไปแสดงที่การ์ดสีเขียว
             const accEl = document.getElementById('val-accumulated-income');
             if (accEl) accEl.innerText = '฿' + (data.accumulated_commission || 0).toLocaleString(undefined, {minimumFractionDigits:2});
+            if (typeof updateDashboardChatBell === 'function') {
+                updateDashboardChatBell(data);
+            }
 
             document.getElementById('chart-title-text').innerText = data.chart_title;
             mainChart.data.labels = data.chart_labels;
@@ -296,4 +311,5 @@
 
     setInterval(fetchDashboardData, 60000);
 </script>
+{% include 'sales/includes/dashboard_chat_center.html' %}
 {% endblock %}

@@ -141,7 +141,7 @@
                             {% endif %}
 
                             {% if request.user.is_superuser or "Executive" in user_groups_str or "Blueprint_Team" in user_groups_str %}
-                            <li><a class="dropdown-item" href="{% url 'blueprint_hub' %}"><i class="fas fa-drafting-compass me-2 text-primary"></i> ศูนย์ตรวจสอบแบบแปลน (Blueprint)</a></li>
+                            <li><a class="dropdown-item" href="{% url 'blueprint_dashboard' %}"><i class="fas fa-drafting-compass me-2 text-primary"></i> ศูนย์ตรวจสอบแบบแปลน (Blueprint)</a></li>
                             {% endif %}
 
                             {% if request.user.is_superuser or "Executive" in user_groups_str or "Production_Team" in user_groups_str or "Production" in user_groups_str %}

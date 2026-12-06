@@ -12,9 +12,15 @@ from django.utils.dateparse import parse_date
 from datetime import timedelta
 
 # Models
-from sales.models import Quotation, POSOrder, Invoice, CommissionAllocation
+from sales.models import (
+    Quotation, POSOrder, Invoice, CommissionAllocation,
+    QuotationPriceChat, QuotationPriceChatRead
+)
 from hr.models import Department, Employee
-from manufacturing.models import ProductionOrder, MfgBranch, BlueprintClaim
+from manufacturing.models import (
+    ProductionOrder, MfgBranch, BlueprintClaim,
+    BlueprintRequestMessage, BlueprintRequestChatRead
+)
 from master_data.models import CompanyInfo
 
 # Services
@@ -212,6 +218,103 @@ def api_dashboard_data(request):
     if emp:
         accumulated_commission = CommissionAllocation.objects.filter(employee=emp, status='PENDING').aggregate(Sum('amount'))['amount__sum'] or 0
 
+    # ==========================================
+    # 🌟 รวบรวมการแจ้งเตือนแชท (เฉพาะบิลที่ยัง Active + เช็กสถานะเปิดอ่านรายบุคคล) 🌟
+    # ==========================================
+    active_qt_qs = qt_all_qs.exclude(
+        status__in=['CANCELLED', 'REJECTED']
+    ).exclude(
+        production_orders__is_closed=True
+    ).exclude(
+        production_orders__delivery_status__name__in=['ส่งมอบสำเร็จ', 'ลูกค้าเซ็นรับแล้ว', 'จัดส่งเรียบร้อย']
+    )
+
+    chat_threads = {}
+
+    # 1. ดึงแชทจากห้องออกแบบ (BPR) เฉพาะใบเสนอราคาที่ยัง Active
+    bpr_msgs = list(BlueprintRequestMessage.objects.filter(
+        request__quotation__in=active_qt_qs
+    ).select_related(
+        'request', 'request__quotation', 'sender_employee', 'sender_user'
+    ).order_by('-created_at')[:80])
+
+    bpr_req_ids = {m.request_id for m in bpr_msgs}
+    bpr_read_map = dict(
+        BlueprintRequestChatRead.objects.filter(
+            user=request.user, request_id__in=bpr_req_ids
+        ).values_list('request_id', 'last_read_at')
+    )
+
+    for m in bpr_msgs:
+        key = f"BPR_{m.request_id}"
+        if key not in chat_threads:
+            sender_name = m.sender_employee.first_name if m.sender_employee else (m.sender_user.username if m.sender_user else 'ระบบ')
+            msg_time = m.created_at.astimezone(tz_bkk)
+            preview = m.message.strip() if m.message else '📎 แนบไฟล์/รูปภาพประกอบ'
+            last_read = bpr_read_map.get(m.request_id)
+            is_unread = (
+                m.sender_user_id != request.user.id
+                and (last_read is None or m.created_at > last_read)
+            )
+            chat_threads[key] = {
+                'chat_type': 'BPR',
+                'target_id': m.request_id,
+                'qt_id': m.request.quotation_id,
+                'doc_code': m.request.code,
+                'qt_code': m.request.quotation.code,
+                'customer_name': m.request.quotation.customer_name or '-',
+                'sender_name': sender_name,
+                'sender_role_label': m.get_sender_role_display(),
+                'preview': preview[:70] + ('...' if len(preview) > 70 else ''),
+                'time_display': msg_time.strftime('%H:%M น.') if msg_time.date() == today_bkk else msg_time.strftime('%d/%m/%Y %H:%M'),
+                'timestamp': m.created_at.timestamp(),
+                'needs_reply': is_unread,
+            }
+
+    # 2. ดึงแชทจากห้องปรึกษา/ต่อรองราคาขาย (QT) เฉพาะใบเสนอราคาที่ยัง Active
+    price_msgs = list(QuotationPriceChat.objects.filter(
+        quotation__in=active_qt_qs
+    ).select_related(
+        'quotation', 'sender_employee', 'sender_user'
+    ).order_by('-created_at')[:80])
+
+    price_qt_ids = {m.quotation_id for m in price_msgs}
+    price_read_map = dict(
+        QuotationPriceChatRead.objects.filter(
+            user=request.user, quotation_id__in=price_qt_ids
+        ).values_list('quotation_id', 'last_read_at')
+    )
+
+    for m in price_msgs:
+        key = f"PRICE_{m.quotation_id}"
+        if key not in chat_threads:
+            sender_name = m.sender_employee.first_name if m.sender_employee else (m.sender_user.username if m.sender_user else 'ระบบ')
+            msg_time = m.created_at.astimezone(tz_bkk)
+            preview = m.message.strip() if m.message else '📎 แนบรูป/หลักฐานการต่อรอง'
+            last_read = price_read_map.get(m.quotation_id)
+            is_unread = (
+                m.sender_user_id != request.user.id
+                and (last_read is None or m.created_at > last_read)
+            )
+            chat_threads[key] = {
+                'chat_type': 'PRICE',
+                'target_id': m.quotation_id,
+                'qt_id': m.quotation_id,
+                'doc_code': m.quotation.code,
+                'qt_code': m.quotation.code,
+                'customer_name': m.quotation.customer_name or '-',
+                'sender_name': sender_name,
+                'sender_role_label': m.get_sender_role_display(),
+                'preview': preview[:70] + ('...' if len(preview) > 70 else ''),
+                'time_display': msg_time.strftime('%H:%M น.') if msg_time.date() == today_bkk else msg_time.strftime('%d/%m/%Y %H:%M'),
+                'timestamp': m.created_at.timestamp(),
+                'needs_reply': is_unread,
+            }
+
+    # เรียงข้อความที่ยังไม่อ่านขึ้นบนสุดเสมอ ตามด้วยเวลาล่าสุด
+    chat_notifications = sorted(chat_threads.values(), key=lambda x: (not x['needs_reply'], -x['timestamp']))[:20]
+    unread_chat_count = sum(1 for item in chat_notifications if item['needs_reply'])
+
     return JsonResponse({
         'total_sales': total_sales, 'total_orders_today': total_orders_today,
         'pending_approval': pending_approval, 'pending_closing': pending_closing,
@@ -219,7 +322,9 @@ def api_dashboard_data(request):
         'chart_data': chart_data, 'chart_title': chart_title,
         'chart_type': chart_type, 'scope_title': scope_title,
         'recent_sales': recent_sales_data, 'accumulated_commission': float(accumulated_commission),
-        'waiting_delivery_count': waiting_delivery_count
+        'waiting_delivery_count': waiting_delivery_count,
+        'chat_notifications': chat_notifications,
+        'unread_chat_count': unread_chat_count,
     })
 
 @login_required

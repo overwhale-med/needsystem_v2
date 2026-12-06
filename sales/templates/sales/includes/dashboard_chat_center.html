@@ -1,0 +1,236 @@
+<!-- 🌟 ศูนย์รวมการแจ้งเตือนแชทบน Dashboard ฝ่ายบ้านน็อคดาวน์ (รองรับ Read Receipt รายบุคคล) 🌟 -->
+<style>
+    @keyframes bellPulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.08); }
+        100% { transform: scale(1); }
+    }
+    .chat-alert-pulse { animation: bellPulse 1.6s infinite; }
+
+    .notif-item-row {
+        transition: background-color 0.15s ease;
+        cursor: pointer;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .notif-item-row:hover { background-color: #f8fafc !important; }
+    .notif-item-unread {
+        background-color: #eff6ff;
+        border-left: 4px solid #0284c7;
+    }
+</style>
+
+<div class="modal fade" id="dashboardChatCenterModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-bell me-2 text-warning"></i>ศูนย์แจ้งเตือนข้อความแชท (ฝ่ายบ้านน็อคดาวน์)
+                    </h5>
+                    <small class="text-white-50">แสดงเฉพาะใบเสนอราคาที่กำลังดำเนินการ (เมื่อกดเปิดอ่าน ตัวเลขแจ้งเตือนจะหายไปอัตโนมัติ)</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <!-- แถบปุ่มสลับโหมด: ยังไม่อ่าน / แชทงานปัจจุบันทั้งหมด -->
+            <div class="px-3 py-2 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" id="salesNotifTabUnread" class="btn btn-dark rounded-start-pill px-3 fw-bold" onclick="setSalesNotifFilter('UNREAD')">
+                        ยังไม่อ่าน (<span id="salesTabUnreadCount">0</span>)
+                    </button>
+                    <button type="button" id="salesNotifTabAll" class="btn btn-outline-dark rounded-end-pill px-3 fw-bold" onclick="setSalesNotifFilter('ALL')">
+                        งานปัจจุบันทั้งหมด (<span id="salesTabAllCount">0</span>)
+                    </button>
+                </div>
+                <small class="text-muted" style="font-size: 0.75rem;">* ซ่อนบิลที่ยกเลิกหรือส่งมอบปิดจ๊อบแล้วอัตโนมัติ</small>
+            </div>
+
+            <div class="modal-body p-0" style="max-height: 460px; overflow-y: auto;" id="dashboardChatNotifList">
+                <div class="text-center py-5 text-muted">กำลังโหลดข้อความแจ้งเตือน...</div>
+            </div>
+
+            <div class="modal-footer bg-light border-0 py-2 d-flex justify-content-between">
+                <small class="text-muted"><i class="fas fa-circle text-primary me-1" style="font-size: 0.6rem;"></i>แถบสีฟ้า = ข้อความใหม่ที่ยังไม่ได้เปิดอ่าน</small>
+                <button type="button" class="btn btn-secondary btn-sm rounded-pill px-4" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% include 'manufacturing/includes/bpr_chat_modal.html' %}
+{% include 'sales/includes/qt_price_chat_modal.html' %}
+
+<script>
+    let cachedSalesNotifications = [];
+    let salesNotifFilterMode = 'ALL';
+
+    function escapeNotifHtml(str) {
+        if (!str) return '';
+        const d = document.createElement('div');
+        d.innerText = str;
+        return d.innerHTML;
+    }
+
+    function setSalesNotifFilter(mode) {
+        salesNotifFilterMode = mode;
+        const btnUnread = document.getElementById('salesNotifTabUnread');
+        const btnAll = document.getElementById('salesNotifTabAll');
+        if (mode === 'UNREAD') {
+            btnUnread.className = 'btn btn-dark rounded-start-pill px-3 fw-bold';
+            btnAll.className = 'btn btn-outline-dark rounded-end-pill px-3 fw-bold';
+        } else {
+            btnUnread.className = 'btn btn-outline-dark rounded-start-pill px-3 fw-bold';
+            btnAll.className = 'btn btn-dark rounded-end-pill px-3 fw-bold';
+        }
+        renderSalesNotificationsList();
+    }
+
+    function jumpFromNotifToChat(chatType, targetId) {
+        // เคลียร์สถานะยังไม่อ่านในหน้าจอทันทีที่กดเปิดอ่าน
+        cachedSalesNotifications.forEach(item => {
+            if (item.chat_type === chatType && item.target_id === targetId) {
+                item.needs_reply = false;
+            }
+        });
+        refreshSalesBellCounter();
+        renderSalesNotificationsList();
+
+        const centerModalEl = document.getElementById('dashboardChatCenterModal');
+        const centerModal = bootstrap.Modal.getInstance(centerModalEl);
+        if (centerModal) centerModal.hide();
+
+        setTimeout(function() {
+            if (chatType === 'BPR') {
+                openBprChatModal(targetId);
+            } else {
+                openQtPriceChatModal(targetId);
+            }
+        }, 220);
+    }
+
+    function refreshSalesBellCounter() {
+        const unreadCount = cachedSalesNotifications.filter(i => i.needs_reply).length;
+        const badgeEl = document.getElementById('dash-chat-unread-badge');
+        const btnEl = document.getElementById('dash-chat-bell-btn');
+
+        const tabUnreadEl = document.getElementById('salesTabUnreadCount');
+        const tabAllEl = document.getElementById('salesTabAllCount');
+        if (tabUnreadEl) tabUnreadEl.textContent = unreadCount;
+        if (tabAllEl) tabAllEl.textContent = cachedSalesNotifications.length;
+
+        if (badgeEl) {
+            if (unreadCount > 0) {
+                badgeEl.textContent = unreadCount;
+                badgeEl.style.display = 'inline-block';
+                if (btnEl) btnEl.classList.add('chat-alert-pulse');
+            } else {
+                badgeEl.style.display = 'none';
+                if (btnEl) btnEl.classList.remove('chat-alert-pulse');
+            }
+        }
+    }
+
+    function updateDashboardChatBell(data) {
+        cachedSalesNotifications = data.chat_notifications || [];
+        const hasUnread = cachedSalesNotifications.some(i => i.needs_reply);
+        // ถ้ามีข้อความใหม่ยังไม่อ่าน ให้สลับเน้นแท็บยังไม่อ่านอัตโนมัติในครั้งแรก
+        if (hasUnread && salesNotifFilterMode !== 'ALL_MANUAL') {
+            salesNotifFilterMode = 'UNREAD';
+            const btnUnread = document.getElementById('salesNotifTabUnread');
+            const btnAll = document.getElementById('salesNotifTabAll');
+            if (btnUnread && btnAll) {
+                btnUnread.className = 'btn btn-dark rounded-start-pill px-3 fw-bold';
+                btnAll.className = 'btn btn-outline-dark rounded-end-pill px-3 fw-bold';
+            }
+        } else if (!hasUnread && salesNotifFilterMode === 'UNREAD') {
+            salesNotifFilterMode = 'ALL';
+            const btnUnread = document.getElementById('salesNotifTabUnread');
+            const btnAll = document.getElementById('salesNotifTabAll');
+            if (btnUnread && btnAll) {
+                btnUnread.className = 'btn btn-outline-dark rounded-start-pill px-3 fw-bold';
+                btnAll.className = 'btn btn-dark rounded-end-pill px-3 fw-bold';
+            }
+        }
+        refreshSalesBellCounter();
+        renderSalesNotificationsList();
+    }
+
+    function renderSalesNotificationsList() {
+        const listContainer = document.getElementById('dashboardChatNotifList');
+        if (!listContainer) return;
+
+        const filtered = salesNotifFilterMode === 'UNREAD'
+            ? cachedSalesNotifications.filter(i => i.needs_reply)
+            : cachedSalesNotifications;
+
+        if (filtered.length === 0) {
+            const emptyText = salesNotifFilterMode === 'UNREAD'
+                ? 'คุณอ่านข้อความใหม่ครบทุกรายการแล้ว 🎉'
+                : 'ยังไม่มีข้อความสนทนาในใบเสนอราคาที่กำลังดำเนินการ';
+            listContainer.innerHTML = `
+                <div class="text-center py-5 text-muted">
+                    <i class="far fa-check-circle fa-3x mb-3 text-success opacity-50"></i>
+                    <div class="fw-bold">${emptyText}</div>
+                    <small>กดปุ่ม "งานปัจจุบันทั้งหมด" ด้านบนหากต้องการดูประวัติห้องแชทที่อ่านแล้ว</small>
+                </div>`;
+            return;
+        }
+
+        let html = '';
+        filtered.forEach(item => {
+            const unreadClass = item.needs_reply ? 'notif-item-unread' : 'bg-white';
+            const statusDot = item.needs_reply
+                ? '<span class="badge bg-danger rounded-pill me-2">ข้อความใหม่</span>'
+                : '<span class="badge bg-light text-secondary border rounded-pill me-2"><i class="fas fa-check me-1"></i>อ่านแล้ว</span>';
+
+            const typeBadge = item.chat_type === 'BPR'
+                ? `<span class="badge text-white me-1" style="background-color: #0284c7;"><i class="fas fa-drafting-compass me-1"></i>แชทแบบแปลน (${escapeNotifHtml(item.doc_code)})</span>`
+                : `<span class="badge bg-success text-white me-1"><i class="fas fa-comments-dollar me-1"></i>ปรึกษาราคา (${escapeNotifHtml(item.qt_code)})</span>`;
+
+            html += `
+                <div class="p-3 notif-item-row ${unreadClass} d-flex justify-content-between align-items-center gap-3"
+                     onclick="jumpFromNotifToChat('${item.chat_type}', ${item.target_id});">
+                    <div class="flex-grow-1">
+                        <div class="d-flex flex-wrap align-items-center mb-1 gap-1">
+                            ${statusDot}
+                            ${typeBadge}
+                            <span class="small fw-bold text-dark">ใบเสนอราคา: ${escapeNotifHtml(item.qt_code)}</span>
+                            <span class="small text-muted">• ลูกค้า: ${escapeNotifHtml(item.customer_name)}</span>
+                        </div>
+                        <div class="text-dark small mt-1">
+                            <strong class="text-primary">${escapeNotifHtml(item.sender_name)} (${escapeNotifHtml(item.sender_role_label)}):</strong>
+                            "${escapeNotifHtml(item.preview)}"
+                        </div>
+                    </div>
+                    <div class="text-end flex-shrink-0">
+                        <div class="text-muted mb-2" style="font-size: 0.72rem;"><i class="far fa-clock me-1"></i>${item.time_display}</div>
+                        <div class="d-flex gap-1 justify-content-end">
+                            <button type="button" class="btn btn-sm text-white rounded-pill px-3 fw-bold shadow-sm"
+                                    style="background-color: #0284c7;"
+                                    onclick="event.stopPropagation(); jumpFromNotifToChat('${item.chat_type}', ${item.target_id});">
+                                <i class="fas fa-comments me-1"></i> เปิดอ่าน/ตอบแชท
+                            </button>
+                            <a href="/sales/quotation/edit/${item.qt_id}/" class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-bold"
+                               onclick="event.stopPropagation();">
+                                <i class="fas fa-file-alt me-1"></i> ดูใบเสนอราคา
+                            </a>
+                        </div>
+                    </div>
+                </div>`;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        // เมื่อปิดหน้าต่างห้องแชท (BPR หรือ Price) ให้ดึงข้อมูล Dashboard ใหม่เพื่อซิงก์สถานะอ่านแล้วจากฐานข้อมูล
+        ['bprChatModal', 'qtPriceChatModal'].forEach(modalId => {
+            const el = document.getElementById(modalId);
+            if (el) {
+                el.addEventListener('hidden.bs.modal', function() {
+                    if (typeof fetchDashboardData === 'function') fetchDashboardData();
+                });
+            }
+        });
+    });
+</script>

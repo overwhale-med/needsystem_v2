@@ -30,6 +30,14 @@ def dashboard(request):
     if 'Supervisor_Team' in user_group_names and 'Production_Team' in user_group_names:
         return redirect('production_head_board')
 
+    # 🌟 [UPDATED] 5. ถ้านายสถานีเห็นป้าย ฝ่ายจัดซื้อ (คลุมทั้งชื่อกลุ่ม Purchasing_Team และ Purchasing)
+    if 'Purchasing_Team' in user_group_names or 'Purchasing' in user_group_names:
+        return redirect('purchasing_dashboard')
+
+    # 🌟 [NEW] 6. ถ้านายสถานีเห็นป้าย แผนกแบบแปลน (ทั้งหัวหน้าและพนักงาน) ให้เตะไปหน้าแบบแปลนทันที!
+    if 'Blueprint_Team' in user_group_names or 'Blueprint' in user_group_names:
+        return redirect('blueprint_dashboard')
+
     # --- โค้ดเดิมของหน้าหลักจะทำงานต่อจากบรรทัดนี้ลงไป (สำหรับแผนกอื่น) ---
     today = datetime.date.today()
 

@@ -3,11 +3,11 @@
 
 {% block content %}
 <style>
-    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนสำหรับฝ่ายผลิตทั้งหมด */
-    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all.0.name %}
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนสำหรับฝ่ายปฏิบัติการ */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     .navbar-nav { display: none !important; }
     {% endif %}
-    
+
     .hover-scale { transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; }
     .hover-scale:hover { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0,0,0,0.1) !important; }
 </style>
@@ -21,7 +21,7 @@
             </h2>
             <p class="text-muted mb-0">ตรวจสอบภาพรวมการสั่งซื้อวัตถุดิบและปัญหาคอขวด</p>
         </div>
-        
+
         {% if is_manager %}
         <div>
             <a href="{% url 'control_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 shadow-sm fw-bold bg-white">
@@ -47,7 +47,7 @@
                 </div>
             </div>
         </div>
-        
+
         <!-- กล่อง 2: ใบ PPO ที่รอสร้างเป็น PO -->
         <div class="col-lg-3 col-md-6">
             <div class="card border-0 shadow-sm h-100 rounded-4 bg-white hover-scale" style="border-bottom: 4px solid #f59e0b !important;">
@@ -62,7 +62,7 @@
                 </div>
             </div>
         </div>
-        
+
         <!-- กล่อง 3 & 4 (จองที่ไว้สำหรับระบบรับของ GR และจ่ายเงิน) -->
         <div class="col-lg-3 col-md-6">
             <div class="card border-0 shadow-sm h-100 rounded-4 bg-white opacity-75" style="border-bottom: 4px solid #10b981 !important;">
@@ -77,7 +77,7 @@
                 </div>
             </div>
         </div>
-        
+
         <div class="col-lg-3 col-md-6">
             <div class="card border-0 shadow-sm h-100 rounded-4 bg-white opacity-75" style="border-bottom: 4px solid #6c757d !important;">
                 <div class="card-body p-3 d-flex justify-content-between align-items-center">
@@ -95,7 +95,7 @@
 
     <!-- 🌟 พื้นที่ตาราง 2 ฝั่ง -->
     <div class="row g-4">
-        
+
         <!-- ฝั่งซ้าย: งานค้างสั่งของ -->
         <div class="col-md-6">
             <div class="card border-0 shadow-sm rounded-4 bg-white h-100">

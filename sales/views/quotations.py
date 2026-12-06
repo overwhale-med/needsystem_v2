@@ -16,11 +16,17 @@ from django.core.paginator import Paginator
 from django.views.decorators.csrf import csrf_exempt
 
 # Models
-from sales.models import Quotation, QuotationItem, QuotationUpsale, QuotationDeposit, UpsaleCategory, UpsaleCatalog
+from sales.models import (
+    Quotation, QuotationItem, QuotationUpsale, QuotationDeposit,
+    UpsaleCategory, UpsaleCatalog, QuotationPriceChat, QuotationPriceChatRead
+)
 from master_data.models import Customer, CompanyInfo, ShippingRate
 from inventory.models import Product, Category
 from hr.models import Department, Employee
-from manufacturing.models import ProductionOrder, ProductionStatus, Branch, Salesperson as MfgSalesperson
+from manufacturing.models import (
+    ProductionOrder, ProductionOrderMaterial, ProductionStatus,
+    Branch, Salesperson as MfgSalesperson, BlueprintRequest
+)
 from solar_jobs.models import SolarJob
 from sales.forms import QuotationForm
 
@@ -34,7 +40,7 @@ def quotation_list(request):
         return redirect('dashboard')
 
     target_employees, _ = get_target_employees(request.user)
-    queryset = get_sales_queryset(Quotation, request.user, target_employees).order_by('-created_at')
+    queryset = get_sales_queryset(Quotation, request.user, target_employees).prefetch_related('blueprint_requests', 'price_chats').order_by('-created_at')
 
     is_manager = False
     is_supervisor = False
@@ -276,7 +282,9 @@ def quotation_edit(request, qt_id):
         'qt': qt, 'main_categories': main_categories, 'upsale_categories': upsale_categories,
         'products_json': json.dumps(products_list), 'upsales_json': json.dumps(upsales_list),
         'item_total': item_total, 'balance_due': balance_due,
-        'regions_json': json.dumps(regions_data), 'shipping_rates_json': shipping_rates_json
+        'regions_json': json.dumps(regions_data), 'shipping_rates_json': shipping_rates_json,
+        'fg_products': products,
+        'blueprint_requests': qt.blueprint_requests.select_related('product', 'assigned_to', 'approved_by').prefetch_related('bom_items__raw_material', 'chat_messages').all(),
     })
 
 def calculate_totals(qt):
@@ -408,6 +416,45 @@ def record_deposit(request, qt_id):
     return redirect('quotation_edit', qt_id=qt.id)
 
 @login_required
+def request_quotation_blueprint(request, qt_id):
+    """เซลส์กดส่งคำขอออกแบบดีไซน์ใหม่ / ปรับแก้แบบแปลน / ถอด BOM เบื้องต้นจากหน้าใบเสนอราคา"""
+    if not is_sales_authorized(request.user):
+        return redirect('dashboard')
+
+    qt = get_object_or_404(Quotation, pk=qt_id)
+    if request.method == 'POST':
+        request_type = request.POST.get('request_type', 'MODIFY')
+        product_id = request.POST.get('ref_product_id') or None
+        custom_model_name = request.POST.get('custom_model_name', '').strip()
+        sales_brief = request.POST.get('sales_brief', '').strip()
+
+        if not sales_brief:
+            messages.error(request, "❌ กรุณาระบุรายละเอียดที่ลูกค้าต้องการปรับแก้แบบแปลนหรือดีไซน์ใหม่")
+            return redirect('quotation_edit', qt_id=qt.id)
+
+        ref_product = Product.objects.filter(pk=product_id).first() if product_id else None
+        if not ref_product:
+            first_qt_item = qt.items.filter(product__isnull=False).first()
+            if first_qt_item:
+                ref_product = first_qt_item.product
+
+        bp_req = BlueprintRequest.objects.create(
+            quotation=qt,
+            product=ref_product,
+            custom_model_name=custom_model_name or (ref_product.name if ref_product else f"งานสั่งทำตาม {qt.code}"),
+            request_type=request_type,
+            sales_brief=sales_brief,
+            requested_by=getattr(request.user, 'employee', None),
+            status='PENDING_ASSIGN',
+        )
+        if 'sales_attachment' in request.FILES:
+            bp_req.sales_attachment = request.FILES['sales_attachment']
+            bp_req.save()
+
+        messages.success(request, f"📐 ส่งคำขอออกแบบเลขที่ {bp_req.code} ไปยังหัวหน้าแผนกแบบแปลนเรียบร้อยแล้ว!")
+    return redirect('quotation_edit', qt_id=qt.id)
+
+@login_required
 def create_job_order(request, qt_id):
     qt = get_object_or_404(Quotation, pk=qt_id)
     if qt.production_orders.exists(): return redirect('quotation_list')
@@ -475,7 +522,23 @@ def create_job_order(request, qt_id):
         requested_date=req_date, date_approval_status=approval_status, cohort_week=assigned_cohort, is_onsite=is_onsite_val
     )
 
-    if first_item.product and first_item.product.standard_blueprint:
+    # 🌟 ถ้าระหว่างทำใบเสนอราคา มีคำขอออกแบบที่หัวหน้าอนุมัติแล้ว ให้ดึงไฟล์แบบแปลนและรายการ BOM มาใส่ JOB อัตโนมัติ!
+    approved_bp_req = qt.blueprint_requests.filter(status='APPROVED').order_by('-approved_at').first()
+    if approved_bp_req:
+        if approved_bp_req.blueprint_file:
+            job.blueprint_file = approved_bp_req.blueprint_file
+        job.blueprint_assignee = approved_bp_req.assigned_to
+        job.note = f"{job.note}\n\n[อ้างอิงคำขอออกแบบ {approved_bp_req.code}]: {approved_bp_req.sales_brief}"
+        job.save()
+
+        for req_item in approved_bp_req.bom_items.all():
+            ProductionOrderMaterial.objects.create(
+                production_order=job,
+                raw_material=req_item.raw_material,
+                quantity=req_item.quantity * total_qty,
+                is_additional=req_item.is_additional
+            )
+    elif first_item.product and getattr(first_item.product, 'standard_blueprint', None):
         job.blueprint_file = first_item.product.standard_blueprint
         job.save()
 
@@ -631,3 +694,116 @@ def api_create_customer(request):
             return JsonResponse({'success': True, 'customer': {'id': c.id, 'name': c.name, 'address': c.address, 'tax_id': c.tax_id, 'phone': c.phone}})
         except Exception as e: return JsonResponse({'success': False, 'error': str(e)})
     return JsonResponse({'success': False, 'error': 'Invalid Method'})
+
+# ==========================================
+# 🌟 ระบบแชทปรึกษา/อนุมัติราคาขาย (Sales <-> หัวหน้าสาขา <-> ผู้บริหาร)
+# ==========================================
+@login_required
+def qt_price_chat_messages_api(request, qt_id):
+    if not is_sales_authorized(request.user):
+        return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
+
+    qt = get_object_or_404(
+        Quotation.objects.select_related('employee', 'employee__department'),
+        pk=qt_id
+    )
+    # 🌟 ประทับเวลาว่า User คนนี้เปิดอ่านแชทราคาใบนี้แล้ว
+    QuotationPriceChatRead.objects.update_or_create(
+        quotation=qt, user=request.user, defaults={'last_read_at': timezone.now()}
+    )
+    msgs = qt.price_chats.select_related('sender_user', 'sender_employee', 'sender_employee__department').all()
+    local_tz = timezone.get_current_timezone()
+
+    # ดึงข้อมูลราคาขายเบื้องต้นจากใบคำขอออกแบบล่าสุดที่อนุมัติแล้ว (ถ้ามี)
+    approved_bpr = qt.blueprint_requests.filter(status='APPROVED').order_by('-approved_at').first()
+    bpr_summary = None
+    if approved_bpr:
+        bpr_summary = {
+            'code': approved_bpr.code,
+            'rm_cost': f"{approved_bpr.estimated_rm_cost:,.2f}",
+            'suggested_price': f"{approved_bpr.suggested_selling_price:,.2f}",
+        }
+
+    data = []
+    for m in msgs:
+        emp = m.sender_employee
+        if emp:
+            sender_name = f"{emp.first_name} {emp.last_name}".strip()
+            if emp.nickname:
+                sender_name += f" ({emp.nickname})"
+        elif m.sender_user:
+            sender_name = m.sender_user.first_name or m.sender_user.username
+        else:
+            sender_name = "ไม่ระบุ"
+
+        att_url, att_name, is_image = "", "", False
+        if m.attachment:
+            att_url = m.attachment.url
+            att_name = m.attachment.name.split('/')[-1]
+            is_image = att_name.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp'))
+
+        created_local = m.created_at.astimezone(local_tz)
+        data.append({
+            'id': m.id,
+            'sender_name': sender_name,
+            'sender_role': m.sender_role,
+            'sender_role_label': m.get_sender_role_display(),
+            'is_me': (m.sender_user_id == request.user.id),
+            'message': m.message,
+            'attachment_url': att_url,
+            'attachment_name': att_name,
+            'is_image': is_image,
+            'created_at': created_local.strftime('%d/%m/%Y %H:%M'),
+        })
+
+    sales_owner = "-"
+    if qt.employee:
+        dept_name = qt.employee.department.name if qt.employee.department else "สำนักงานใหญ่"
+        sales_owner = f"{qt.employee.first_name} ({dept_name})"
+
+    return JsonResponse({
+        'success': True,
+        'qt_code': qt.code,
+        'customer_name': qt.customer_name or '-',
+        'sales_owner': sales_owner,
+        'grand_total': f"{(qt.grand_total or Decimal('0.00')):,.2f}",
+        'bpr_summary': bpr_summary,
+        'count': len(data),
+        'messages': data,
+    })
+
+
+@login_required
+def qt_price_chat_send_api(request, qt_id):
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid method'}, status=405)
+    if not is_sales_authorized(request.user):
+        return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
+
+    qt = get_object_or_404(Quotation, pk=qt_id)
+    msg_text = request.POST.get('message', '').strip()
+    attachment = request.FILES.get('attachment')
+
+    if not msg_text and not attachment:
+        return JsonResponse({'success': False, 'error': 'กรุณาพิมพ์ข้อความหรือแนบรูปหลักฐานอย่างน้อย 1 อย่าง'})
+
+    user_groups = list(request.user.groups.values_list('name', flat=True))
+    if request.user.is_superuser or 'Executive' in user_groups or 'Manager_Team' in user_groups:
+        role = 'MANAGER'
+    elif 'Supervisor_Team' in user_groups:
+        role = 'SUPERVISOR'
+    else:
+        role = 'SALES'
+
+    QuotationPriceChat.objects.create(
+        quotation=qt,
+        sender_user=request.user,
+        sender_employee=getattr(request.user, 'employee', None),
+        sender_role=role,
+        message=msg_text,
+        attachment=attachment,
+    )
+    QuotationPriceChatRead.objects.update_or_create(
+        quotation=qt, user=request.user, defaults={'last_read_at': timezone.now()}
+    )
+    return JsonResponse({'success': True})

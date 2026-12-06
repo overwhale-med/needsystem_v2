@@ -112,7 +112,19 @@ class PurchaseOrderPayment(models.Model):
             except Exception: pass
 
 class PurchasePreparation(models.Model):
+    # 🌟 [NEW] เพิ่มตัวเลือกสถานะ 4 ระดับ
+    STATUS_CHOICES = [
+        ('DRAFT', 'ร่าง (กำลังรวมบิล)'),
+        ('PENDING', 'รอออก PO'),
+        ('COMPLETED', 'ออก PO แล้ว (ปิดงาน)'),
+        ('CANCELLED', 'ยกเลิก')
+    ]
+
     code = models.CharField(max_length=20, unique=True, verbose_name="เลขที่ใบเตรียมสั่งซื้อ (PPO)")
+
+    # 🌟 [NEW] สร้างคอลัมน์เก็บสถานะในฐานข้อมูล
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT', verbose_name="สถานะเอกสาร")
+
     production_orders = models.ManyToManyField('manufacturing.ProductionOrder', related_name='ppos', verbose_name="อ้างอิงใบสั่งผลิต (JOB)")
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(Employee, on_delete=models.SET_NULL, null=True, verbose_name="ผู้จัดทำ")
