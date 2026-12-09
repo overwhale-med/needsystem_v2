@@ -41,6 +41,19 @@
                     <i class="fas fa-check-circle me-1"></i> อนุมัติส่งต่อฝ่ายผลิตแล้ว
                 </span>
             {% endif %}
+
+            <!-- 🌟 ป้ายแสดงผู้รับผิดชอบแบบแปลน & BOM ของใบงานนี้ 🌟 -->
+            {% with maker=order.blueprint_assignee|default:order.blueprint_approved_by %}
+                {% if maker %}
+                    <span class="badge bg-white text-dark border shadow-sm rounded-pill px-3 py-2">
+                        <i class="fas fa-user-check me-1 text-success"></i> ผู้รับผิดชอบ: {{ maker.first_name }}{% if maker.nickname %} ({{ maker.nickname }}){% endif %}
+                    </span>
+                {% else %}
+                    <span class="badge bg-light text-secondary border rounded-pill px-3 py-2">
+                        <i class="fas fa-info-circle me-1"></i> ระบบจะบันทึกชื่อคุณเป็นผู้รับผิดชอบอัตโนมัติเมื่อดำเนินการ
+                    </span>
+                {% endif %}
+            {% endwith %}
         </div>
         <div class="d-flex gap-2">
             <a href="{% url 'bom_list' %}" target="_blank" class="btn btn-outline-dark rounded-pill px-3 shadow-sm fw-bold">

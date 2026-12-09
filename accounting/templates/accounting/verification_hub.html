@@ -290,6 +290,18 @@
                                             <!-- 🌟 2. กรณี: บ้านน็อคดาวน์ (สลิป RVD ย่อย) 🌟 -->
                                             {% elif item.system_type == 'quotation_rvd' %}
                                                 ฿ {{ item.amount|floatformat:2|intcomma }}
+                                                <div class="small fw-normal text-muted mt-1" style="font-size: 0.72rem;">
+                                                    ยอดบิล {{ item.quotation.code }}: ฿{{ item.qt_grand_total|floatformat:2|intcomma }}
+                                                </div>
+                                                {% if item.will_unlock_30 %}
+                                                    <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill mt-1" style="font-size: 0.68rem;">
+                                                        สะสม {{ item.projected_pct|floatformat:1 }}% (ครบเกณฑ์ ≥ 30% ปลดล็อกคอมฯ 2%)
+                                                    </span>
+                                                {% else %}
+                                                    <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill mt-1" style="font-size: 0.68rem;">
+                                                        สะสม {{ item.projected_pct|floatformat:1 }}% (ยังไม่ถึง 30% ไม่เปิดคอมฯ 2%)
+                                                    </span>
+                                                {% endif %}
 
                                             <!-- 🌟 3. กรณี: บ้านน็อคดาวน์ (บิลเก่า ที่ยังใช้ระบบเดิม) 🌟 -->
                                             {% else %}

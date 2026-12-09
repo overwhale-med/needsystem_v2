@@ -9,7 +9,7 @@ from django.db.models.functions import Coalesce
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 
-from manufacturing.models import BOM, BOMItem, ProductionOrder, ProductionOrderMaterial
+from manufacturing.models import BOM, BOMItem, ProductionOrder, ProductionOrderMaterial, BlueprintLog
 from inventory.models import Product
 from master_data.models import CompanyInfo
 from manufacturing.forms import BOMForm, BOMItemFormSet
@@ -210,6 +210,19 @@ def load_standard_bom(request, pk):
             quantity=item.quantity * order.quantity,
             is_additional=False
         )
+
+    # 🌟 บันทึกผู้ลงมือดึงสูตร BOM เป็นผู้รับผิดชอบทันที (กรณีหัวหน้าหรือพนักงานเข้ามาทำโดยยังไม่ได้กดจ่ายงาน)
+    current_emp = getattr(request.user, 'employee', None)
+    if not order.blueprint_assignee and current_emp:
+        order.blueprint_assignee = current_emp
+        order.save(update_fields=['blueprint_assignee'])
+
+    BlueprintLog.objects.create(
+        production_order=order,
+        action="ดึงรายการวัตถุดิบจากสูตร BOM มาตรฐานเข้าใบงาน",
+        employee=current_emp
+    )
+
     messages.success(request, "📋 ดึงรายการวัตถุดิบจากสูตรมาตรฐานเรียบร้อยแล้ว!")
     return redirect(referer) if referer else redirect('blueprint_workspace', pk=order.pk)
 

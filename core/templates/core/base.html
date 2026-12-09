@@ -220,16 +220,33 @@
                     </li>
                 </ul>
 
-                <!-- แสดง User และปุ่มออกจากระบบ -->
+                <!-- 🌟 แสดงชื่อจริง (ชื่อเล่น) + แผนก/สาขา และปุ่มออกจากระบบ 🌟 -->
                 <div class="d-flex align-items-center ms-auto">
-                    <span class="me-3 d-none d-md-inline nav-user d-flex align-items-center">
-                        {% if user.employee and user.employee.photo %}
-                            <img src="{{ user.employee.photo.url }}" class="rounded-circle me-2" style="width: 30px; height: 30px; object-fit: cover; border: 2px solid #c5a059;">
+                    <div class="me-3 d-none d-md-flex align-items-center nav-user">
+                        {% if request.user.employee and request.user.employee.photo %}
+                            <img src="{{ request.user.employee.photo.url }}" class="rounded-circle me-2 shadow-sm" style="width: 36px; height: 36px; object-fit: cover; border: 2px solid #c5a059;">
                         {% else %}
-                            <i class="far fa-user-circle me-2 fs-5 text-muted"></i>
+                            <i class="far fa-user-circle me-2 fs-3 text-muted"></i>
                         {% endif %}
-                        {{ user.first_name|default:user.username }}
-                    </span>
+
+                        {% if request.user.employee %}
+                            <div class="d-flex flex-column justify-content-center" style="line-height: 1.25;">
+                                <span class="fw-bold text-dark" style="font-size: 0.9rem;">
+                                    {{ request.user.employee.first_name }} {{ request.user.employee.last_name }}{% if request.user.employee.nickname %} ({{ request.user.employee.nickname }}){% endif %}
+                                </span>
+                                {% if request.user.employee.department %}
+                                    <span class="text-muted fw-normal" style="font-size: 0.75rem;">
+                                        <i class="fas fa-building me-1 opacity-50" style="color: #c5a059;"></i>{{ request.user.employee.department.name }}
+                                    </span>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <span class="fw-bold text-dark" style="font-size: 0.9rem;">
+                                {{ request.user.first_name|default:request.user.username }}
+                            </span>
+                        {% endif %}
+                    </div>
+
                     <form action="{% url 'logout' %}" method="post" class="d-inline mb-0">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-sm btn-logout rounded-pill px-3 fw-bold"><i class="fas fa-sign-out-alt me-1"></i> ออกจากระบบ</button>

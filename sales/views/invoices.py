@@ -24,6 +24,7 @@ from manufacturing.models import ProductionOrder, JobLaborClaim, JobAirconClaim,
 # Services (เรียกใช้สมองกล)
 from sales.services import is_sales_authorized, get_target_employees, get_sales_queryset, parse_thai_date, process_commission_logic, get_next_document_number
 
+
 @login_required
 def export_sales_excel(request):
     wb = openpyxl.Workbook()
@@ -39,6 +40,7 @@ def export_sales_excel(request):
     wb.save(response)
     return response
 
+
 @login_required
 def pos_home(request):
     if not is_sales_authorized(request.user):
@@ -47,6 +49,7 @@ def pos_home(request):
     products = Product.objects.filter(is_active=True, stock_qty__gt=0, product_type='FG')
     categories = Category.objects.all()
     return render(request, 'sales/pos_home.html', {'products': products, 'categories': categories})
+
 
 @csrf_exempt
 @login_required
@@ -72,8 +75,10 @@ def pos_checkout(request):
 
             customer_obj = None
             if cust_id:
-                 try: customer_obj = Customer.objects.get(id=cust_id)
-                 except: pass
+                try:
+                    customer_obj = Customer.objects.get(id=cust_id)
+                except Exception:
+                    pass
 
             order = POSOrder.objects.create(
                 code=order_code, employee=current_emp, total_amount=total_amount,
@@ -84,11 +89,13 @@ def pos_checkout(request):
             )
 
             if payment_method == 'TRANSFER':
-                if 'transfer_slip' in request.FILES: order.transfer_slip = request.FILES['transfer_slip']
+                if 'transfer_slip' in request.FILES:
+                    order.transfer_slip = request.FILES['transfer_slip']
             elif payment_method == 'CHECK':
                 order.check_number = request.POST.get('check_number', '')
                 order.check_bank = request.POST.get('check_bank', '')
-                if 'check_slip' in request.FILES: order.check_slip = request.FILES['check_slip']
+                if 'check_slip' in request.FILES:
+                    order.check_slip = request.FILES['check_slip']
 
             order.save()
 
@@ -108,10 +115,13 @@ def pos_checkout(request):
                 product.stock_qty -= int(item['qty'])
                 product.save()
 
-            if current_emp: process_commission_logic(total_amount, current_emp, order_code)
+            if current_emp:
+                process_commission_logic(total_amount, current_emp, order_code)
             return JsonResponse({'success': True, 'order_code': order_code})
-        except Exception as e: return JsonResponse({'success': False, 'error': str(e)})
+        except Exception as e:
+            return JsonResponse({'success': False, 'error': str(e)})
     return JsonResponse({'success': False, 'error': 'Invalid Request'})
+
 
 @login_required
 def pos_print_slip(request, order_code):
@@ -126,8 +136,10 @@ def pos_print_slip(request, order_code):
         item_total += Decimal(str(item.amount))
 
     payment_note = "ชำระโดย: เงินสด (Cash)"
-    if order.payment_method == 'TRANSFER': payment_note = "ชำระโดย: โอนเงิน (Bank Transfer)"
-    elif order.payment_method == 'CHECK': payment_note = f"ชำระโดย: เช็คธนาคาร {order.check_bank} #{order.check_number}"
+    if order.payment_method == 'TRANSFER':
+        payment_note = "ชำระโดย: โอนเงิน (Bank Transfer)"
+    elif order.payment_method == 'CHECK':
+        payment_note = f"ชำระโดย: เช็คธนาคาร {order.check_bank} #{order.check_number}"
 
     grand_total = order.total_amount
     subtotal = grand_total / Decimal('1.07')
@@ -139,6 +151,7 @@ def pos_print_slip(request, order_code):
         'shipping_cost': Decimal('0.00'), 'note': payment_note, 'is_pos': True
     }
     return render(request, 'sales/invoice_print.html', context)
+
 
 @login_required
 def invoice_list(request):
@@ -155,13 +168,11 @@ def invoice_list(request):
     current_emp = getattr(request.user, 'employee', None)
     user_groups = list(request.user.groups.values_list('name', flat=True))
 
-    # 🌟 [NEW] เช็กสิทธิ์ Manager และ บัญชี จากสวิตช์หน้าเว็บแทน
+    # 🌟 เช็กสิทธิ์ Manager และ บัญชี จากสวิตช์หน้าเว็บ
     if request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups or 'Accounting_Team' in user_groups:
         is_manager = True
-    elif current_emp:
-        rank = current_emp.business_rank.lower() if current_emp.business_rank else ""
-        if rank == 'supervisor':
-            is_supervisor = True
+    elif 'Supervisor_Team' in user_groups or (current_emp and (current_emp.business_rank or '').lower() == 'supervisor'):
+        is_supervisor = True
 
     if is_manager:
         departments = list(Department.objects.filter(Q(name__icontains='ทีม') | Q(name__icontains='สาขา')).order_by('name'))
@@ -170,7 +181,8 @@ def invoice_list(request):
     else:
         departments = []
 
-    for d in departments: d.name = d.name.replace('แผนก', '').strip()
+    for d in departments:
+        d.name = d.name.replace('แผนก', '').strip()
 
     search_query = request.GET.get('q', '')
     status_filter = request.GET.get('status', '')
@@ -197,8 +209,10 @@ def invoice_list(request):
     start_date = request.GET.get('start_date')
     end_date = request.GET.get('end_date')
 
-    if not start_date or start_date == 'None': start_date = today_bkk.strftime('%Y-%m-%d')
-    if not end_date or end_date == 'None': end_date = today_bkk.strftime('%Y-%m-%d')
+    if not start_date or start_date == 'None':
+        start_date = today_bkk.strftime('%Y-%m-%d')
+    if not end_date or end_date == 'None':
+        end_date = today_bkk.strftime('%Y-%m-%d')
 
     qs_invoice = qs_invoice.filter(date__gte=start_date, date__lte=end_date)
     qs_pos = qs_pos.filter(created_at__date__gte=start_date, created_at__date__lte=end_date)
@@ -214,7 +228,9 @@ def invoice_list(request):
         'is_manager': is_manager, 'is_supervisor': is_supervisor
     })
 
+
 @login_required
+@transaction.atomic
 def confirm_payment(request, doc_type, doc_id):
     current_emp = getattr(request.user, 'employee', None)
     if doc_type == 'pos':
@@ -223,7 +239,8 @@ def confirm_payment(request, doc_type, doc_id):
             obj.status = 'PAID'
             obj.save()
             sale_amt = getattr(obj, 'total_amount', getattr(obj, 'grand_total', 0))
-            if obj.employee: process_commission_logic(sale_amt, obj.employee, obj.code)
+            if obj.employee:
+                process_commission_logic(sale_amt, obj.employee, obj.code)
         messages.success(request, f"✅ ยืนยันรับชำระเงินเอกสาร {obj.code} ปิดการขายเรียบร้อยแล้ว!")
     else:
         obj = get_object_or_404(Invoice, id=doc_id)
@@ -237,25 +254,17 @@ def confirm_payment(request, doc_type, doc_id):
                 sale_amt = getattr(obj, 'total_amount', getattr(obj, 'grand_total', 0))
                 if obj.employee:
                     process_commission_logic(sale_amt, obj.employee, obj.code)
-                    if obj.quotation_ref and obj.quotation_ref.grand_total > 0:
-                        if not CommissionTicket.objects.filter(quotation_ref=obj.quotation_ref, ticket_type__in=['2.5%', '3%']).exists():
-                            grand_total = obj.quotation_ref.grand_total
-                            base_amount = grand_total - (grand_total * Decimal('0.10'))
-                            comm_amount = base_amount * Decimal('0.025')
-                            CommissionTicket.objects.create(
-                                ticket_type='2.5%',
-                                quotation_ref=obj.quotation_ref,
-                                invoice_ref=obj,
-                                base_amount=base_amount,
-                                commission_amount=comm_amount,
-                                status='AVAILABLE'
-                            )
-                messages.success(request, f"✅ ยืนยันรับชำระเงินครบ 100% เอกสาร {obj.code} ปิดการขายเรียบร้อยแล้ว!")
+                # 🌟 ออกตั๋ว 2.5% พร้อมเก็บตก 0.5% และ 2% อัตโนมัติ (กรณีตอนมัดจำจ่ายไม่ถึง 30%)
+                if obj.quotation_ref:
+                    from sales.views.commissions import ensure_all_commissions_on_paid_invoice
+                    ensure_all_commissions_on_paid_invoice(obj)
+                messages.success(request, f"✅ ยืนยันรับชำระเงินครบ 100% เอกสาร {obj.code} ปิดการขายเรียบร้อยแล้ว! (ปลดล็อกสิทธิ์ค่าคอมมิชชันครบทุกส่วนแล้ว)")
             else:
                 obj.status = 'UNPAID'
                 obj.save()
                 messages.success(request, f"✅ ยืนยันการแบ่งชำระเงินเอกสาร {obj.code} เรียบร้อยแล้ว! (ยอดคงค้าง: {obj.balance_amount:,.2f} บาท)")
     return redirect('invoice_list')
+
 
 @login_required
 def record_invoice_payment(request, inv_id):
@@ -264,24 +273,33 @@ def record_invoice_payment(request, inv_id):
         method = request.POST.get('payment_method', 'TRANSFER')
         date_str = request.POST.get('payment_date')
         amount_str = request.POST.get('received_amount', '0').replace(',', '')
-        try: amount = Decimal(amount_str)
-        except: amount = Decimal('0.00')
+        try:
+            amount = Decimal(amount_str)
+        except Exception:
+            amount = Decimal('0.00')
 
         if amount > 0:
-            payment = InvoicePayment(invoice=inv, amount=amount, payment_method=method, payment_date=parse_thai_date(date_str) if date_str else timezone.now().date())
-            if method == 'TRANSFER' and 'transfer_slip' in request.FILES: payment.transfer_slip = request.FILES['transfer_slip']
+            payment = InvoicePayment(
+                invoice=inv, amount=amount, payment_method=method,
+                payment_date=parse_thai_date(date_str) if date_str else timezone.now().date()
+            )
+            if method == 'TRANSFER' and 'transfer_slip' in request.FILES:
+                payment.transfer_slip = request.FILES['transfer_slip']
             elif method == 'CHECK':
                 payment.check_number = request.POST.get('check_number', '')
                 payment.check_bank = request.POST.get('check_bank', '')
-                if 'check_slip' in request.FILES: payment.check_slip = request.FILES['check_slip']
+                if 'check_slip' in request.FILES:
+                    payment.check_slip = request.FILES['check_slip']
             payment.save()
 
             inv.balance_amount -= amount
-            if inv.balance_amount < 0: inv.balance_amount = Decimal('0.00')
+            if inv.balance_amount < 0:
+                inv.balance_amount = Decimal('0.00')
             inv.status = 'PENDING'
             inv.save()
             messages.success(request, f"💰 บันทึกรับชำระเงิน {amount:,.2f} บาท สำหรับเอกสาร {inv.code} สำเร็จ! (รอตรวจสอบยอดจากฝ่ายบัญชี)")
     return redirect('invoice_list')
+
 
 @login_required
 def delete_invoice_payment(request, pay_id):
@@ -296,11 +314,14 @@ def delete_invoice_payment(request, pay_id):
     amount_to_return = payment.amount
     payment.delete()
     inv.balance_amount += amount_to_return
-    if inv.balance_amount >= inv.grand_total: inv.status = 'UNPAID'
-    else: inv.status = 'PENDING'
+    if inv.balance_amount >= inv.grand_total:
+        inv.status = 'UNPAID'
+    else:
+        inv.status = 'PENDING'
     inv.save()
     messages.success(request, f"🗑️ ลบรายการรับชำระ {amount_to_return:,.2f} บาท สำเร็จ! (ระบบคืนยอดค้างชำระให้บิล {inv.code} แล้ว)")
     return redirect('invoice_list')
+
 
 @login_required
 def invoice_print(request, inv_id):
@@ -316,14 +337,20 @@ def invoice_print(request, inv_id):
     note = "-ไม่มี-"
     if inv.status == 'PAID':
         p_date = inv.payment_date.strftime('%d/%m/%Y') if inv.payment_date else '-'
-        if inv.payment_method == 'TRANSFER': note = f"ชำระโดย: โอนเงินเข้าบัญชี (วันที่ {p_date})"
-        elif inv.payment_method == 'CHECK': note = f"ชำระโดย: เช็คธนาคาร {inv.check_bank} เลขที่ {inv.check_number} (วันที่ {p_date})"
-        elif inv.payment_method == 'CASH': note = f"ชำระโดย: เงินสด (วันที่ {p_date})"
-        else: note = "ชำระเงินเรียบร้อยแล้ว"
+        if inv.payment_method == 'TRANSFER':
+            note = f"ชำระโดย: โอนเงินเข้าบัญชี (วันที่ {p_date})"
+        elif inv.payment_method == 'CHECK':
+            note = f"ชำระโดย: เช็คธนาคาร {inv.check_bank} เลขที่ {inv.check_number} (วันที่ {p_date})"
+        elif inv.payment_method == 'CASH':
+            note = f"ชำระโดย: เงินสด (วันที่ {p_date})"
+        else:
+            note = "ชำระเงินเรียบร้อยแล้ว"
     else:
         if inv.quotation_ref:
-            if inv.quotation_ref.payment_terms and inv.quotation_ref.payment_terms != "-ไม่มี-": note = f"เงื่อนไขการชำระเงิน:\n{inv.quotation_ref.payment_terms}"
-            elif inv.quotation_ref.note: note = inv.quotation_ref.note
+            if inv.quotation_ref.payment_terms and inv.quotation_ref.payment_terms != "-ไม่มี-":
+                note = f"เงื่อนไขการชำระเงิน:\n{inv.quotation_ref.payment_terms}"
+            elif inv.quotation_ref.note:
+                note = inv.quotation_ref.note
 
     if inv.quotation_ref:
         qt = inv.quotation_ref
@@ -340,12 +367,13 @@ def invoice_print(request, inv_id):
         shipping_cost = qt.shipping_cost
 
     if not getattr(inv, 'customer_name', None) and inv.quotation_ref:
-            inv.customer_name = qt.customer_name
-            inv.customer_address = qt.customer_address
-            inv.customer_tax_id = qt.customer_tax_id
-            inv.customer_phone = qt.customer_phone
+        inv.customer_name = qt.customer_name
+        inv.customer_address = qt.customer_address
+        inv.customer_tax_id = qt.customer_tax_id
+        inv.customer_phone = qt.customer_phone
 
-    if not hasattr(inv, 'total_amount'): inv.total_amount = inv.grand_total
+    if not hasattr(inv, 'total_amount'):
+        inv.total_amount = inv.grand_total
     if not hasattr(inv, 'deposit_amount'):
         inv.deposit_amount = Decimal('0.00')
         inv.balance_amount = inv.grand_total
@@ -357,26 +385,34 @@ def invoice_print(request, inv_id):
     }
     return render(request, 'sales/invoice_print.html', context)
 
+
 @login_required
 def deposit_list(request):
     target_employees, _ = get_target_employees(request.user)
-    qs = QuotationDeposit.objects.filter(quotation__employee_id__in=target_employees.values_list('id', flat=True)).select_related('quotation', 'quotation__customer', 'quotation__employee', 'quotation__employee__department')
+    qs = QuotationDeposit.objects.filter(
+        quotation__employee_id__in=target_employees.values_list('id', flat=True)
+    ).select_related('quotation', 'quotation__customer', 'quotation__employee', 'quotation__employee__department')
 
     search_query = request.GET.get('q', '')
     status_filter = request.GET.get('status')
     start_date_str = request.GET.get('start_date')
     end_date_str = request.GET.get('end_date')
 
-    if search_query: qs = qs.filter(Q(code__icontains=search_query) | Q(quotation__code__icontains=search_query) | Q(quotation__customer_name__icontains=search_query))
-    if status_filter == 'VERIFIED': qs = qs.filter(is_verified=True)
-    elif status_filter == 'PENDING': qs = qs.filter(is_verified=False)
+    if search_query:
+        qs = qs.filter(Q(code__icontains=search_query) | Q(quotation__code__icontains=search_query) | Q(quotation__customer_name__icontains=search_query))
+    if status_filter == 'VERIFIED':
+        qs = qs.filter(is_verified=True)
+    elif status_filter == 'PENDING':
+        qs = qs.filter(is_verified=False)
 
     if start_date_str and end_date_str:
         try:
             start_date = parse_date(start_date_str)
             end_date = parse_date(end_date_str)
-            if start_date and end_date: qs = qs.filter(deposit_date__range=[start_date, end_date])
-        except Exception: pass
+            if start_date and end_date:
+                qs = qs.filter(deposit_date__range=[start_date, end_date])
+        except Exception:
+            pass
 
     qs = qs.order_by('-deposit_date', '-created_at')
     paginator = Paginator(qs, 15)
@@ -387,35 +423,45 @@ def deposit_list(request):
         'start_date': start_date_str, 'end_date': end_date_str
     })
 
+
 @login_required
 @transaction.atomic
 def verify_deposit(request, deposit_id):
+    from sales.views.commissions import evaluate_and_issue_deposit_commissions
+
     deposit = get_object_or_404(QuotationDeposit, pk=deposit_id)
     deposit.is_verified = True
     deposit.save()
 
     qt = deposit.quotation
-    qt.is_deposit_verified = True
+    qt.is_deposit_verified = not qt.deposits.filter(is_verified=False).exists()
     qt.save()
 
-    if qt.employee and deposit.amount > 0:
-        grand_total = qt.grand_total if qt.grand_total else Decimal('0.00')
-        base_amount = grand_total - (grand_total * Decimal('0.10'))
-        if not CommissionTicket.objects.filter(quotation_ref=qt, ticket_type='2%').exists():
-            CommissionTicket.objects.create(ticket_type='2%', quotation_ref=qt, base_amount=base_amount, commission_amount=base_amount * Decimal('0.02'))
-        if not CommissionTicket.objects.filter(quotation_ref=qt, ticket_type='0.5%').exists():
-            CommissionTicket.objects.create(ticket_type='0.5%', quotation_ref=qt, base_amount=base_amount, commission_amount=base_amount * Decimal('0.005'))
+    info = evaluate_and_issue_deposit_commissions(qt)
 
-    messages.success(request, f"✅ บัญชียืนยันตรวจสอบยอดมัดจำใบเสร็จ {deposit.code} เรียบร้อยแล้ว! (ระบบสร้างตั๋วคอมมิชชัน 0.5% และ 2% ให้พนักงานขายแล้ว)")
+    if info['is_eligible']:
+        if info['created_any']:
+            messages.success(
+                request,
+                f"✅ ยืนยันยอดมัดจำ {deposit.code} เรียบร้อย! (ยอดมัดจำสะสม {info['verified_sum']:,.2f} บาท / {info['paid_pct']:.1f}% ครบเกณฑ์ ≥ 30% ระบบปลดล็อกค่าคอมฯ 2% และ 0.5% แล้ว)"
+            )
+        else:
+            messages.success(request, f"✅ ยืนยันยอดมัดจำงวดเพิ่มเติม {deposit.code} เรียบร้อยแล้ว!")
+    else:
+        messages.warning(
+            request,
+            f"✅ ยืนยันใบเสร็จมัดจำ {deposit.code} แล้ว — แต่ยอดมัดจำสะสม ({info['verified_sum']:,.2f} บาท / {info['paid_pct']:.1f}%) ยังไม่ถึงเกณฑ์ 30% ({info['min_required']:,.2f} บาท) จึงยังไม่เปิดสิทธิ์เบิกค่าคอมฯ 2%"
+        )
     return redirect('deposit_list')
+
 
 @login_required
 def master_job_report(request):
     current_emp = getattr(request.user, 'employee', None)
     is_authorized = False
     user_groups = list(request.user.groups.values_list('name', flat=True))
-    
-    # 🌟 [NEW] เช็กสิทธิ์ Manager และ บัญชี จากสวิตช์หน้าเว็บแทน
+
+    # 🌟 เช็กสิทธิ์ Manager และ บัญชี จากสวิตช์หน้าเว็บ
     if request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups or 'Accounting_Team' in user_groups:
         is_authorized = True
 
@@ -455,7 +501,8 @@ def master_job_report(request):
                 elif claim_type == 'OTHER':
                     JobOtherExpense.objects.create(production_order=order, requester=current_emp, description=request.POST.get('other_desc', ''), amount=amount, receipt_image=slip_file, status='UNCLAIMED')
                 messages.success(request, f"🛒 หยอดบิลงาน {order.code} ลงตะกร้าเบิกส่วนตัวสำเร็จ!")
-            except Exception as e: messages.error(request, f"❌ เกิดข้อผิดพลาด: {str(e)}")
+            except Exception as e:
+                messages.error(request, f"❌ เกิดข้อผิดพลาด: {str(e)}")
 
         elif action == 'edit_expense_claim':
             claim_id = request.POST.get('claim_id')
@@ -470,33 +517,41 @@ def master_job_report(request):
                     claim = get_object_or_404(JobLaborClaim, pk=claim_id, status='UNCLAIMED')
                     claim.contractor_name = request.POST.get('contractor_name', claim.contractor_name)
                     claim.amount = amount
-                    if slip_file: claim.slip_image = slip_file
+                    if slip_file:
+                        claim.slip_image = slip_file
                     claim.save()
                 elif claim_type == 'AIRCON':
                     claim = get_object_or_404(JobAirconClaim, pk=claim_id, status='UNCLAIMED')
                     claim.technician_name = request.POST.get('technician_name', claim.technician_name)
                     claim.description = request.POST.get('aircon_desc', claim.description)
                     claim.amount = amount
-                    if slip_file: claim.slip_image = slip_file
+                    if slip_file:
+                        claim.slip_image = slip_file
                     claim.save()
                 elif claim_type == 'OTHER':
                     claim = get_object_or_404(JobOtherExpense, pk=claim_id, status='UNCLAIMED')
                     claim.description = request.POST.get('other_desc', claim.description)
                     claim.amount = amount
-                    if slip_file: claim.receipt_image = slip_file
+                    if slip_file:
+                        claim.receipt_image = slip_file
                     claim.save()
                 messages.success(request, "✅ บันทึกการแก้ไขข้อมูลสำเร็จ!")
-            except Exception: messages.error(request, "❌ ไม่สามารถแก้ไขได้ หรือบิลนี้ถูกส่งไปแล้ว")
+            except Exception:
+                messages.error(request, "❌ ไม่สามารถแก้ไขได้ หรือบิลนี้ถูกส่งไปแล้ว")
 
         elif action == 'delete_expense_claim':
             claim_id = request.POST.get('claim_id')
             claim_type = request.POST.get('claim_type')
             try:
-                if claim_type == 'LABOR': get_object_or_404(JobLaborClaim, pk=claim_id, status='UNCLAIMED').delete()
-                elif claim_type == 'AIRCON': get_object_or_404(JobAirconClaim, pk=claim_id, status='UNCLAIMED').delete()
-                elif claim_type == 'OTHER': get_object_or_404(JobOtherExpense, pk=claim_id, status='UNCLAIMED').delete()
+                if claim_type == 'LABOR':
+                    get_object_or_404(JobLaborClaim, pk=claim_id, status='UNCLAIMED').delete()
+                elif claim_type == 'AIRCON':
+                    get_object_or_404(JobAirconClaim, pk=claim_id, status='UNCLAIMED').delete()
+                elif claim_type == 'OTHER':
+                    get_object_or_404(JobOtherExpense, pk=claim_id, status='UNCLAIMED').delete()
                 messages.success(request, "🗑️ ลบรายการตั้งเบิกออกจากตะกร้าเรียบร้อยแล้ว")
-            except Exception: messages.error(request, "❌ ไม่สามารถลบได้ หรือบิลนี้ถูกส่งไปแล้ว")
+            except Exception:
+                messages.error(request, "❌ ไม่สามารถลบได้ หรือบิลนี้ถูกส่งไปแล้ว")
         return redirect('master_job_report')
 
     jobs_query = ProductionOrder.objects.select_related('quotation_ref', 'logistics_claim').prefetch_related(
@@ -516,15 +571,22 @@ def master_job_report(request):
 
     ticket_dict_05, ticket_dict_2, ticket_dict_3 = {}, {}, {}
     for t in tickets:
-        if t.ticket_type == '0.5%' and t.quotation_ref_id: ticket_dict_05.setdefault(t.quotation_ref_id, []).append(t)
-        elif t.ticket_type == '2%' and t.quotation_ref_id: ticket_dict_2.setdefault(t.quotation_ref_id, []).append(t)
+        if t.ticket_type == '0.5%' and t.quotation_ref_id:
+            ticket_dict_05.setdefault(t.quotation_ref_id, []).append(t)
+        elif t.ticket_type == '2%' and t.quotation_ref_id:
+            ticket_dict_2.setdefault(t.quotation_ref_id, []).append(t)
         elif t.ticket_type in ['2.5%', '3%']:
             q_id = t.quotation_ref_id or getattr(t.invoice_ref, 'quotation_ref_id', None)
-            if q_id: ticket_dict_3.setdefault(q_id, []).append(t)
+            if q_id:
+                ticket_dict_3.setdefault(q_id, []).append(t)
 
     cart_count = 0
     if current_emp:
-        cart_count = JobLaborClaim.objects.filter(requester=current_emp, status='UNCLAIMED').count() + JobAirconClaim.objects.filter(requester=current_emp, status='UNCLAIMED').count() + JobOtherExpense.objects.filter(requester=current_emp, status='UNCLAIMED').count()
+        cart_count = (
+            JobLaborClaim.objects.filter(requester=current_emp, status='UNCLAIMED').count() +
+            JobAirconClaim.objects.filter(requester=current_emp, status='UNCLAIMED').count() +
+            JobOtherExpense.objects.filter(requester=current_emp, status='UNCLAIMED').count()
+        )
 
     for job in page_obj:
         if job.quotation_ref_id:
@@ -537,6 +599,7 @@ def master_job_report(request):
             job.matched_tickets_05, job.matched_tickets_2, job.matched_tickets_3 = [], [], []
 
     return render(request, 'sales/master_job_report.html', {'page_obj': page_obj, 'search_query': search_query, 'cart_count': cart_count})
+
 
 @login_required
 def expense_cart_view(request):
@@ -557,6 +620,7 @@ def expense_cart_view(request):
         'service_labor_items': service_labor_items, 'master_claims': master_claims, 'bank_choices': bank_choices
     })
 
+
 @login_required
 @transaction.atomic
 def submit_expense_cart(request):
@@ -566,7 +630,9 @@ def submit_expense_cart(request):
         selected_aircons = request.POST.getlist('aircon_ids')
         selected_others = request.POST.getlist('other_ids')
         selected_service_labors = request.POST.getlist('service_labor_ids')
-        bank_name, bank_acc_num, bank_acc_name = request.POST.get('bank_name'), request.POST.get('bank_account_number'), request.POST.get('bank_account_name')
+        bank_name = request.POST.get('bank_name')
+        bank_acc_num = request.POST.get('bank_account_number')
+        bank_acc_name = request.POST.get('bank_account_name')
 
         if not (selected_labors or selected_aircons or selected_others or selected_service_labors):
             messages.error(request, "❌ กรุณาเลือกบิลอย่างน้อย 1 รายการเพื่อสร้างใบคุมรวม")
@@ -580,14 +646,24 @@ def submit_expense_cart(request):
         other_qs = JobOtherExpense.objects.filter(id__in=selected_others, requester=current_emp, status='UNCLAIMED')
         service_labor_qs = ServiceLaborClaim.objects.filter(id__in=selected_service_labors, requester=current_emp, status='UNCLAIMED')
 
-        grand_total = sum(item.amount for item in labor_qs) + sum(item.amount for item in aircon_qs) + sum(item.amount for item in other_qs) + sum(item.amount for item in service_labor_qs)
+        grand_total = (
+            sum(item.amount for item in labor_qs) +
+            sum(item.amount for item in aircon_qs) +
+            sum(item.amount for item in other_qs) +
+            sum(item.amount for item in service_labor_qs)
+        )
 
         if grand_total > 0:
-            master_claim = MasterExpenseClaim.objects.create(requester=current_emp, total_amount=grand_total, bank_name=bank_name, bank_account_number=bank_acc_num, bank_account_name=bank_acc_name, status='PENDING')
+            master_claim = MasterExpenseClaim.objects.create(
+                requester=current_emp, total_amount=grand_total,
+                bank_name=bank_name, bank_account_number=bank_acc_num,
+                bank_account_name=bank_acc_name, status='PENDING'
+            )
             labor_qs.update(master_claim=master_claim, status='PENDING')
             aircon_qs.update(master_claim=master_claim, status='PENDING')
             other_qs.update(master_claim=master_claim, status='PENDING')
             service_labor_qs.update(master_claim=master_claim, status='PENDING')
             messages.success(request, f"🎉 สร้างใบคุมรวม {master_claim.code} จำนวน {grand_total:,.2f} บาท สำเร็จ!")
-        else: messages.error(request, "❌ ยอดเงินเบิกต้องมากกว่า 0 บาท")
+        else:
+            messages.error(request, "❌ ยอดเงินเบิกต้องมากกว่า 0 บาท")
     return redirect('expense_cart_view')

@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.utils import timezone
+from django.utils.html import format_html
 from .models import (
     ProductionOrder, ProductionOrderMaterial, BOM, BOMItem, Branch,
     MfgBranch, Salesperson, ProductionStatus, ProductionTeam,
@@ -6,7 +8,8 @@ from .models import (
     BlueprintLog, BlueprintClaimSplit, LogisticsClaim,
     QCReceiptDoc, QCPassedMedia, QCFailedMedia, MasterExpenseClaim,
     ServiceTicketMedia, DeliveryMedia,
-    ServiceTicket, ServiceLaborClaim, ServiceCategory
+    ServiceTicket, ServiceLaborClaim, ServiceCategory,
+    BlueprintRequest, BlueprintRequestItem, BlueprintRequestMessage, BlueprintRequestChatRead
 )
 
 class ProductionOrderMaterialInline(admin.TabularInline):
@@ -19,7 +22,6 @@ class BOMItemInline(admin.TabularInline):
 
 @admin.register(ProductionOrder)
 class ProductionOrderAdmin(admin.ModelAdmin):
-    # 🌟 เพิ่ม is_onsite เพื่อให้ดูง่ายขึ้นว่างานไหนไปประกอบหน้างาน
     list_display = ('code', 'product', 'start_date', 'status', 'is_onsite', 'is_closed')
     list_filter = ('status', 'is_closed', 'is_onsite', 'branch')
     search_fields = ('code', 'customer_name')
@@ -27,7 +29,7 @@ class ProductionOrderAdmin(admin.ModelAdmin):
 
 @admin.register(BOM)
 class BOMAdmin(admin.ModelAdmin):
-    list_display = ('product', 'name') # ✅ ลบ 'created_at' ออกแล้ว
+    list_display = ('product', 'name')
     search_fields = ('product__name', 'name')
     inlines = [BOMItemInline]
 
@@ -87,12 +89,10 @@ class DeliveryMediaAdmin(admin.ModelAdmin):
 # ==========================================
 # 🌟 ส่วนการจัดการระบบขนส่ง (Logistics) 🌟
 # ==========================================
-
 @admin.register(Transporter)
 class TransporterAdmin(admin.ModelAdmin):
     list_display = ('name', 'driver_name', 'vehicle_plate', 'delivery_fee')
     search_fields = ('name', 'driver_name', 'vehicle_plate')
-    # แสดงผลฟิลด์ใหม่ๆ ในหน้าแก้ไขให้ครบถ้วน
     fields = ('name', 'driver_name', 'vehicle_plate', 'address', 'bank_account', 'id_card_image', 'delivery_fee')
 
 @admin.register(LogisticsClaim)
@@ -100,11 +100,10 @@ class LogisticsClaimAdmin(admin.ModelAdmin):
     list_display = ('code', 'transporter', 'total_jobs', 'total_amount', 'status', 'created_at')
     list_filter = ('status', 'created_at')
     search_fields = ('code', 'transporter__name')
-    # 🌟 ล็อกฟิลด์วันที่สร้างบิลให้เป็น 'อ่านอย่างเดียว' เพื่อป้องกัน Error ตอนกด Save
     readonly_fields = ('created_at',)
 
 # ==========================================
-# 🌟 [NEW] แสดงใบรับสินค้าสำเร็จรูป (จาก QC) ใน Admin
+# 🌟 แสดงใบรับสินค้าสำเร็จรูป (จาก QC) ใน Admin
 # ==========================================
 @admin.register(QCReceiptDoc)
 class QCReceiptDocAdmin(admin.ModelAdmin):
@@ -143,19 +142,16 @@ class ServiceLaborClaimAdmin(admin.ModelAdmin):
     search_fields = ('code', 'technician_name', 'service_ticket__code')
 
 # ==========================================
-# 🌟 ส่วนการจัดการ Blueprint Log (อัปเกรดให้ดูง่ายขึ้น) 🌟
+# 🌟 ส่วนการจัดการ Blueprint Log 🌟
 # ==========================================
 @admin.register(BlueprintLog)
 class BlueprintLogAdmin(admin.ModelAdmin):
-    # กำหนดคอลัมน์ที่จะแสดงในตาราง (ไม่ต้องกดเข้าไปดูข้างในก็รู้เรื่อง)
     list_display = ('production_order', 'action', 'employee', 'created_at')
-    # เพิ่มตัวกรองด้านขวามือ
     list_filter = ('created_at', 'employee')
-    # เพิ่มช่องค้นหาด้านบน (ค้นหาจากเลข JOB หรือ คำในรายละเอียดได้)
     search_fields = ('production_order__code', 'action')
 
 # ==========================================
-# 🌟 ส่วนการจัดการ คลังรูปภาพ QC (อัปเกรดตาราง) 🌟
+# 🌟 ส่วนการจัดการ คลังรูปภาพ QC 🌟
 # ==========================================
 @admin.register(QCPassedMedia)
 class QCPassedMediaAdmin(admin.ModelAdmin):
@@ -170,7 +166,7 @@ class QCFailedMediaAdmin(admin.ModelAdmin):
     search_fields = ('qc_log__production_order__code',)
 
 # ==========================================
-# 🌟 ส่วนการจัดการ คลังสื่อแจ้งซ่อม (อัปเกรดตาราง) 🌟
+# 🌟 ส่วนการจัดการ คลังสื่อแจ้งซ่อม 🌟
 # ==========================================
 @admin.register(ServiceTicketMedia)
 class ServiceTicketMediaAdmin(admin.ModelAdmin):
@@ -179,10 +175,127 @@ class ServiceTicketMediaAdmin(admin.ModelAdmin):
     search_fields = ('ticket__code',)
 
 # ==========================================
-# 🌟 ส่วนการจัดการ ส่วนแบ่งใบเบิกผลงาน (อัปเกรดตาราง) 🌟
+# 🌟 ส่วนการจัดการ ส่วนแบ่งใบเบิกผลงาน 🌟
 # ==========================================
 @admin.register(BlueprintClaimSplit)
 class BlueprintClaimSplitAdmin(admin.ModelAdmin):
     list_display = ('claim', 'employee', 'role_name', 'percentage', 'amount')
     list_filter = ('role_name',)
     search_fields = ('claim__code', 'employee__first_name')
+
+# ==========================================
+# 📐 คำขอออกแบบก่อนมัดจำ (BPR) & ประวัติแชทแบบแปลน (โหมดหลักฐาน อ่านอย่างเดียว)
+# ==========================================
+class BlueprintRequestItemInline(admin.TabularInline):
+    model = BlueprintRequestItem
+    extra = 0
+
+class BlueprintRequestMessageInline(admin.TabularInline):
+    model = BlueprintRequestMessage
+    extra = 0
+    fields = ('created_at_formatted', 'sender_employee', 'sender_role', 'message', 'attachment')
+    readonly_fields = ('created_at_formatted', 'sender_employee', 'sender_role', 'message', 'attachment')
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="วันเวลา")
+    def created_at_formatted(self, obj):
+        if obj.created_at:
+            return timezone.localtime(obj.created_at).strftime('%d/%m/%Y %H:%M')
+        return "-"
+
+@admin.register(BlueprintRequest)
+class BlueprintRequestAdmin(admin.ModelAdmin):
+    list_display = ('code', 'quotation', 'custom_model_name', 'request_type', 'requested_by', 'assigned_to', 'status', 'rm_cost_display', 'suggested_price_display')
+    list_filter = ('status', 'request_type', 'created_at')
+    search_fields = ('code', 'quotation__code', 'custom_model_name', 'quotation__customer_name')
+    inlines = [BlueprintRequestItemInline, BlueprintRequestMessageInline]
+    ordering = ('-created_at',)
+
+    @admin.display(description="ต้นทุน BOM")
+    def rm_cost_display(self, obj):
+        return f"฿ {obj.estimated_rm_cost:,.2f}"
+
+    @admin.display(description="ราคาขายเบื้องต้น")
+    def suggested_price_display(self, obj):
+        return f"฿ {obj.suggested_selling_price:,.2f}"
+
+@admin.register(BlueprintRequestMessage)
+class BlueprintRequestMessageAdmin(admin.ModelAdmin):
+    list_display = ('created_at_display', 'bpr_code_badge', 'qt_code_display', 'sender_display', 'role_badge', 'short_message', 'attachment_link')
+    list_filter = ('sender_role', 'created_at')
+    search_fields = ('request__code', 'request__quotation__code', 'sender_employee__first_name', 'sender_user__username', 'message')
+    readonly_fields = ('request', 'sender_user', 'sender_employee', 'sender_role', 'message', 'attachment', 'created_at')
+    ordering = ('-created_at',)
+    list_per_page = 30
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="วันเวลาที่ส่ง", ordering='created_at')
+    def created_at_display(self, obj):
+        return timezone.localtime(obj.created_at).strftime('%d/%m/%Y %H:%M')
+
+    @admin.display(description="รหัส BPR", ordering='request__code')
+    def bpr_code_badge(self, obj):
+        return format_html(
+            '<span style="background:#7c3aed; color:#fff; padding:3px 8px; border-radius:6px; font-weight:700; font-size:12px;">{}</span>',
+            obj.request.code
+        )
+
+    @admin.display(description="ใบเสนอราคา")
+    def qt_code_display(self, obj):
+        return obj.request.quotation.code
+
+    @admin.display(description="ผู้ส่ง")
+    def sender_display(self, obj):
+        if obj.sender_employee:
+            return f"{obj.sender_employee.first_name} {obj.sender_employee.last_name}".strip()
+        return obj.sender_user.username if obj.sender_user else "-"
+
+    @admin.display(description="บทบาท", ordering='sender_role')
+    def role_badge(self, obj):
+        colors = {
+            'BLUEPRINT': ('#e0f2fe', '#0369a1'),
+            'MANAGER': ('#fee2e2', '#b91c1c'),
+            'SALES': ('#fef3c7', '#b45309'),
+        }
+        bg, fg = colors.get(obj.sender_role, ('#f1f5f9', '#334155'))
+        return format_html(
+            '<span style="background:{}; color:{}; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">{}</span>',
+            bg, fg, obj.get_sender_role_display()
+        )
+
+    @admin.display(description="ข้อความ")
+    def short_message(self, obj):
+        if not obj.message:
+            return "-"
+        return obj.message[:70] + ("..." if len(obj.message) > 70 else "")
+
+    @admin.display(description="ไฟล์แนบ")
+    def attachment_link(self, obj):
+        if obj.attachment:
+            return format_html('<a href="{}" target="_blank" style="font-weight:700; color:#0284c7;">📎 เปิดดูไฟล์</a>', obj.attachment.url)
+        return "-"
+
+@admin.register(BlueprintRequestChatRead)
+class BlueprintRequestChatReadAdmin(admin.ModelAdmin):
+    list_display = ('request', 'user', 'last_read_display')
+    search_fields = ('request__code', 'request__quotation__code', 'user__username')
+    readonly_fields = ('request', 'user', 'last_read_at')
+    ordering = ('-last_read_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="เปิดอ่านล่าสุดเมื่อ", ordering='last_read_at')
+    def last_read_display(self, obj):
+        return timezone.localtime(obj.last_read_at).strftime('%d/%m/%Y %H:%M')

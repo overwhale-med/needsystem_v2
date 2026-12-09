@@ -5,7 +5,7 @@ from django.utils.dateparse import parse_date
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Q
+from django.db.models import Q, F
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import JsonResponse
@@ -152,6 +152,11 @@ def add_additional_material(request, pk):
         if product_id and qty > 0:
             rm = get_object_or_404(Product, pk=product_id)
             ProductionOrderMaterial.objects.create(production_order=order, raw_material=rm, quantity=qty, is_additional=True)
+            # 🌟 ประทับชื่อผู้ถอดวัสดุเป็นผู้รับผิดชอบอัตโนมัติ (หากยังไม่มีผู้รับผิดชอบ)
+            current_emp = getattr(request.user, 'employee', None)
+            if not order.blueprint_assignee and current_emp:
+                order.blueprint_assignee = current_emp
+                order.save(update_fields=['blueprint_assignee'])
             messages.success(request, f"➕ เพิ่มวัตถุดิบส่วนเพิ่ม: {rm.name} จำนวน {qty} ลงในบิลเรียบร้อยแล้ว")
         else: messages.error(request, "❌ กรุณาเลือกวัตถุดิบและใส่จำนวนให้ถูกต้อง")
     return redirect(request.META.get('HTTP_REFERER', 'production_list'))
@@ -159,7 +164,6 @@ def add_additional_material(request, pk):
 @login_required
 def delete_production_material(request, pk):
     mat = get_object_or_404(ProductionOrderMaterial, pk=pk)
-    order_id = mat.production_order.id
     if mat.production_order.status != 'COMPLETED':
         mat.delete()
         messages.success(request, "🗑️ ลบรายการวัตถุดิบออกจากบิลผลิตเรียบร้อยแล้ว")
@@ -358,7 +362,11 @@ def blueprint_submit_review(request, pk):
             messages.warning(request, "⚠️ กรุณาดึงสูตรมาตรฐานหรือเพิ่มรายการวัตถุดิบ (BOM) เบื้องต้นก่อนส่งตรวจ")
             return redirect('blueprint_workspace', pk=pk)
 
+        current_emp = getattr(request.user, 'employee', None)
         staff_note = request.POST.get('staff_note', '').strip()
+        # 🌟 บันทึกผู้ส่งตรวจเป็นผู้รับผิดชอบทันที (หากยังไม่มีผู้รับผิดชอบ)
+        if not order.blueprint_assignee and current_emp:
+            order.blueprint_assignee = current_emp
         order.status = 'PLANNED'
         order.save()
 
@@ -368,7 +376,7 @@ def blueprint_submit_review(request, pk):
         BlueprintLog.objects.create(
             production_order=order,
             action=action_msg,
-            employee=getattr(request.user, 'employee', None)
+            employee=current_emp
         )
         messages.success(request, f"📤 ส่งแบบแปลนและ BOM ของ {order.code} ให้หัวหน้าแผนกตรวจสอบเรียบร้อยแล้ว!")
         return redirect('blueprint_dashboard')
@@ -394,14 +402,26 @@ def blueprint_approve(request, pk):
             messages.warning(request, "⚠️ กรุณาตรวจสอบให้มีรายการวัตถุดิบ (BOM) ก่อนกดอนุมัติ")
             return redirect('blueprint_workspace', pk=pk)
 
+        current_emp = getattr(request.user, 'employee', None)
+        # 🌟 หากหัวหน้าเข้ามาตรวจแบบมาตรฐาน/ถอด BOM และอนุมัติเองโดยไม่ได้จ่ายให้ลูกทีม ให้บันทึกชื่อหัวหน้าเป็นผู้รับผิดชอบทันที
+        if not order.blueprint_assignee and current_emp:
+            order.blueprint_assignee = current_emp
+
         order.status = 'WAITING_MATERIALS'
-        order.blueprint_approved_by = getattr(request.user, 'employee', None)
+        order.blueprint_approved_by = current_emp
         order.blueprint_approved_at = timezone.now()
         order.save()
+
+        # 🌟 ซ่อมข้อมูลใบงานเก่าที่เคยอนุมัติไปแล้วแต่ blueprint_assignee ยังว่างอยู่ ให้มีชื่อครบในฐานข้อมูลจริงด้วย
+        ProductionOrder.objects.filter(
+            blueprint_assignee__isnull=True,
+            blueprint_approved_by__isnull=False
+        ).update(blueprint_assignee=F('blueprint_approved_by'))
+
         BlueprintLog.objects.create(
             production_order=order,
             action="หัวหน้าอนุมัติแบบแปลนและโครงสร้างวัตถุดิบ (BOM) ส่งต่อฝ่ายจัดซื้อ/คลังสินค้า",
-            employee=getattr(request.user, 'employee', None)
+            employee=current_emp
         )
         messages.success(request, f"✅ อนุมัติ JOB {order.code} เรียบร้อย! งานถูกส่งต่อไปยังแผนกจัดซื้อและคลังสินค้าแล้ว")
         return redirect(reverse('blueprint_dashboard') + '#history')
@@ -428,12 +448,16 @@ def blueprint_reject(request, pk):
 def upload_blueprint(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
     if request.method == 'POST' and 'blueprint_file' in request.FILES:
+        current_emp = getattr(request.user, 'employee', None)
+        # 🌟 บันทึกผู้อัปโหลดไฟล์แบบเป็นผู้รับผิดชอบทันที (หากยังไม่มีผู้รับผิดชอบ)
+        if not order.blueprint_assignee and current_emp:
+            order.blueprint_assignee = current_emp
         order.blueprint_file = request.FILES['blueprint_file']
         order.save()
         BlueprintLog.objects.create(
             production_order=order,
             action=f"อัปโหลดไฟล์แบบแปลนใหม่ ({order.blueprint_file.name.split('/')[-1]})",
-            employee=getattr(request.user, 'employee', None)
+            employee=current_emp
         )
         messages.success(request, f"📎 อัปโหลดไฟล์แบบแปลนสำหรับ {order.code} เรียบร้อยแล้ว")
     referer = request.META.get('HTTP_REFERER')
@@ -599,6 +623,10 @@ def blueprint_request_workspace(request, req_id):
 def upload_blueprint_request_file(request, req_id):
     bp_req = get_object_or_404(BlueprintRequest, pk=req_id)
     if request.method == 'POST' and 'blueprint_file' in request.FILES:
+        current_emp = getattr(request.user, 'employee', None)
+        if not bp_req.assigned_to and current_emp:
+            bp_req.assigned_to = current_emp
+            bp_req.assigned_at = timezone.now()
         bp_req.blueprint_file = request.FILES['blueprint_file']
         if bp_req.status == 'PENDING_ASSIGN':
             bp_req.status = 'IN_DESIGN'
@@ -622,6 +650,13 @@ def load_bpr_standard_bom(request, req_id):
                         quantity=b_item.quantity,
                         is_additional=False
                     )
+                current_emp = getattr(request.user, 'employee', None)
+                if not bp_req.assigned_to and current_emp:
+                    bp_req.assigned_to = current_emp
+                    bp_req.assigned_at = timezone.now()
+                if bp_req.status == 'PENDING_ASSIGN':
+                    bp_req.status = 'IN_DESIGN'
+                bp_req.save()
                 messages.success(request, "📋 ดึงสูตร BOM มาตรฐานมาเป็นตั้งต้นเรียบร้อยแล้ว สามารถเพิ่ม/ลบรายการที่ปรับแก้แบบต่อได้เลย")
             else:
                 messages.error(request, "❌ ไม่พบสูตรมาตรฐานสำหรับรุ่นบ้านนี้")
@@ -641,6 +676,13 @@ def add_bpr_material(request, req_id):
             BlueprintRequestItem.objects.create(
                 request=bp_req, raw_material=rm, quantity=qty, is_additional=True
             )
+            current_emp = getattr(request.user, 'employee', None)
+            if not bp_req.assigned_to and current_emp:
+                bp_req.assigned_to = current_emp
+                bp_req.assigned_at = timezone.now()
+                if bp_req.status == 'PENDING_ASSIGN':
+                    bp_req.status = 'IN_DESIGN'
+                bp_req.save()
             messages.success(request, f"➕ เพิ่ม {rm.name} จำนวน {qty:,.2f} ลงในรายการถอด BOM แล้ว")
         else:
             messages.error(request, "❌ กรุณาเลือกวัตถุดิบและระบุจำนวนให้ถูกต้อง")
@@ -664,6 +706,11 @@ def submit_blueprint_request(request, req_id):
             messages.warning(request, "⚠️ กรุณาถอดรายการวัตถุดิบ (BOM) อย่างน้อย 1 รายการก่อนส่งให้หัวหน้าตรวจ")
             return redirect('blueprint_request_workspace', req_id=bp_req.id)
 
+        current_emp = getattr(request.user, 'employee', None)
+        if not bp_req.assigned_to and current_emp:
+            bp_req.assigned_to = current_emp
+            bp_req.assigned_at = timezone.now()
+
         bp_req.designer_note = request.POST.get('designer_note', '').strip()
         bp_req.status = 'WAITING_REVIEW'
         bp_req.reject_reason = ''
@@ -685,11 +732,17 @@ def approve_blueprint_request(request, req_id):
             messages.warning(request, "⚠️ กรุณาตรวจสอบให้มีรายการวัตถุดิบ (BOM) ก่อนกดอนุมัติ")
             return redirect('blueprint_request_workspace', req_id=bp_req.id)
 
+        current_emp = getattr(request.user, 'employee', None)
+        # 🌟 หากหัวหน้าเข้ามาทำคำขอ BPR เองโดยไม่ได้จ่ายให้ลูกน้อง ให้บันทึกชื่อหัวหน้าเป็นผู้รับผิดชอบอัตโนมัติ
+        if not bp_req.assigned_to and current_emp:
+            bp_req.assigned_to = current_emp
+            bp_req.assigned_at = timezone.now()
+
         sup_note = request.POST.get('designer_note', '').strip()
         if sup_note:
             bp_req.designer_note = sup_note
         bp_req.status = 'APPROVED'
-        bp_req.approved_by = getattr(request.user, 'employee', None)
+        bp_req.approved_by = current_emp
         bp_req.approved_at = timezone.now()
         bp_req.save()
         messages.success(request, f"✅ อนุมัติคำขอ {bp_req.code} สำเร็จ! ระบบส่งไฟล์แบบแปลนและยอดต้นทุน BOM กลับไปยังใบเสนอราคา {bp_req.quotation.code} ของฝ่ายขายแล้ว")

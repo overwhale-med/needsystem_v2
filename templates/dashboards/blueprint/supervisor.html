@@ -203,7 +203,12 @@
                                 </td>
                                 <td>
                                     <span class="badge bg-light text-dark border px-3 py-1">
-                                        <i class="fas fa-user-edit me-1 text-primary"></i>{{ bpr.assigned_to.first_name|default:"ไม่ระบุ" }}
+                                        <i class="fas fa-user-edit me-1 text-primary"></i>
+                                        {% if bpr.assigned_to %}
+                                            {{ bpr.assigned_to.first_name }}{% if bpr.assigned_to.nickname %} ({{ bpr.assigned_to.nickname }}){% endif %}
+                                        {% else %}
+                                            รอระบุผู้รับผิดชอบ
+                                        {% endif %}
                                     </span>
                                 </td>
                                 <td class="text-center">
@@ -272,7 +277,12 @@
                                 </td>
                                 <td>
                                     <span class="badge bg-light text-dark border px-3 py-1">
-                                        <i class="fas fa-user-edit me-1 text-primary"></i>{{ job.blueprint_assignee.first_name|default:"ไม่ระบุ" }}
+                                        <i class="fas fa-user-edit me-1 text-primary"></i>
+                                        {% if job.blueprint_assignee %}
+                                            {{ job.blueprint_assignee.first_name }}{% if job.blueprint_assignee.nickname %} ({{ job.blueprint_assignee.nickname }}){% endif %}
+                                        {% else %}
+                                            รอระบุผู้รับผิดชอบ
+                                        {% endif %}
                                     </span>
                                 </td>
                                 <td class="text-center">
@@ -587,7 +597,7 @@
                                 <th class="ps-4">วันที่อนุมัติ</th>
                                 <th>รหัสคำขอ / ใบเสนอราคา</th>
                                 <th>หัวข้อแบบบ้าน / ลูกค้า</th>
-                                <th>ผู้เขียนแบบ</th>
+                                <th>ผู้รับผิดชอบ</th>
                                 <th class="text-end">ต้นทุน BOM</th>
                                 <th class="text-center pe-4">เปิดดู</th>
                             </tr>
@@ -604,7 +614,17 @@
                                     <div class="fw-bold text-dark">{{ bpr.custom_model_name }}</div>
                                     <small class="text-muted">{{ bpr.quotation.customer_name|default:"-" }}</small>
                                 </td>
-                                <td class="small">{{ bpr.assigned_to.first_name|default:"-" }}</td>
+                                <td class="small fw-bold text-dark">
+                                    {% with maker=bpr.assigned_to|default:bpr.approved_by %}
+                                        {% if maker %}
+                                            <span class="badge bg-light text-dark border px-3 py-1">
+                                                <i class="fas fa-user-check me-1 text-primary"></i>{{ maker.first_name }}{% if maker.nickname %} ({{ maker.nickname }}){% endif %}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">ไม่ระบุ</span>
+                                        {% endif %}
+                                    {% endwith %}
+                                </td>
                                 <td class="text-end fw-bold text-danger">฿ {{ bpr.estimated_rm_cost|floatformat:2|intcomma }}</td>
                                 <td class="text-center pe-4">
                                     <a href="{% url 'blueprint_request_workspace' bpr.id %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">ดูรายละเอียด</a>
@@ -648,7 +668,17 @@
                                     <div class="fw-bold text-dark">{{ job.product.name }}</div>
                                     <small class="text-muted">{{ job.customer_name|default:"-" }}</small>
                                 </td>
-                                <td class="small">{{ job.blueprint_assignee.first_name|default:"-" }}</td>
+                                <td class="small fw-bold text-dark">
+                                    {% with maker=job.blueprint_assignee|default:job.blueprint_approved_by %}
+                                        {% if maker %}
+                                            <span class="badge bg-light text-dark border px-3 py-1">
+                                                <i class="fas fa-user-check me-1 text-success"></i>{{ maker.first_name }}{% if maker.nickname %} ({{ maker.nickname }}){% endif %}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">ไม่ระบุ</span>
+                                        {% endif %}
+                                    {% endwith %}
+                                </td>
                                 <td class="text-center">
                                     {% if job.blueprint_file %}
                                         <a href="{{ job.blueprint_file.url }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill px-3">
