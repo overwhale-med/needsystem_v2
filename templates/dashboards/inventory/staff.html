@@ -3,32 +3,38 @@
 
 {% block content %}
 <style>
-    /* 🌟 Focus Mode: ซ่อนเมนู */
-    {% if not request.user.is_superuser %}
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการ 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     .navbar-nav { display: none !important; }
     {% endif %}
 
     .hover-scale { transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; }
     .hover-scale:hover { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0,0,0,0.1) !important; }
 
-    /* สไตล์ตาราง Modern เดิมของคุณปอนด์ */
     .modern-table { border-collapse: separate; border-spacing: 0 12px; }
     .modern-table thead th { border: none; padding-bottom: 0; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px; color: #495057; font-weight: 700; }
     .modern-table tbody tr { background-color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.03); border-radius: 12px; transition: transform 0.2s ease, box-shadow 0.2s ease; }
     .modern-table tbody tr:hover { transform: translateY(-3px); box-shadow: 0 6px 15px rgba(0,0,0,0.08); }
-    .modern-table td { padding: 1.2rem 1rem; vertical-align: top; border: none; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
+    .modern-table td { padding: 1.2rem 1rem; vertical-align: top; border: none; }
     .modern-table td:first-child { border-top-left-radius: 12px; border-bottom-left-radius: 12px; border-left: 4px solid #198754; padding-left: 1.5rem !important; }
-    .modern-table td:last-child { border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-right: 1px solid transparent; }
+    .modern-table td:last-child { border-top-right-radius: 12px; border-bottom-right-radius: 12px; }
     .info-label { font-size: 0.75rem; color: #6c757d; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; display: block; font-weight: 600; }
 </style>
 
 <div class="container-fluid py-4 px-4">
     <!-- 🌟 Header Section -->
-    <div class="d-flex justify-content-between align-items-end mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h2 class="fw-bold mb-1 text-dark"><i class="fas fa-box-open text-success me-2"></i>กระดานเบิกจ่าย (Inventory Staff)</h2>
-            <p class="text-secondary small mb-0">ตรวจสอบความพร้อมและตัดสต็อกวัตถุดิบ (GI) เข้าไลน์ผลิต</p>
+            <h2 class="fw-bold mb-1 text-dark"><i class="fas fa-box-open text-success me-2"></i>กระดานเบิกจ่ายวัตถุดิบ (Inventory Staff)</h2>
+            <p class="text-secondary small mb-0">ตรวจสอบความพร้อมและตัดสต็อกวัตถุดิบ (GI) เข้าไลน์ผลิตตามใบสั่งผลิต (JOB)</p>
         </div>
+        {% if can_return_control %}
+        <div>
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+            </a>
+        </div>
+        {% endif %}
     </div>
 
     <!-- 🌟 KPI Cards -->
@@ -64,9 +70,9 @@
     <!-- 🌟 ตารางงานรอเบิก -->
     <div class="card border-0 shadow-sm rounded-4 bg-white">
         <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
-            <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-list me-2 text-success"></i>รายการ JOB รอจ่ายวัตถุดิบ</h6>
+            <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-list me-2 text-success"></i>รายการ JOB รอจ่ายวัตถุดิบเข้าไลน์ผลิต</h6>
         </div>
-        <div class="table-responsive px-3 pb-3" style="overflow-x: auto; overflow-y: visible;">
+        <div class="table-responsive px-3 pb-3">
             <table class="table modern-table mb-0 w-100">
                 <thead>
                     <tr>
@@ -112,7 +118,7 @@
                         </td>
                         <td class="align-middle">
                             <span class="badge bg-warning text-dark rounded-pill px-3 py-2 shadow-sm mb-3"><i class="fas fa-hourglass-half me-1"></i> รวบรวมวัตถุดิบ</span>
-                            
+
                             <div class="text-start bg-light p-2 rounded-3 border mt-1">
                                 {% if order.quotation_ref and order.quotation_ref.note and order.quotation_ref.note != "-ไม่มี-" %}
                                 <div class="small text-danger mb-2" style="font-size: 0.75rem;">
@@ -123,7 +129,6 @@
                                 <span class="info-label text-dark mb-1"><i class="fas fa-edit me-1"></i> หมายเหตุจัดของ (แสดงในใบ BOM)</span>
                                 <form action="{% url 'update_production_board' order.id %}" method="POST" class="d-flex align-items-center gap-2">
                                     {% csrf_token %}
-                                    <!-- แจ้งให้ระบบ Redirect กลับมาที่ชื่อ URL 'inventory_board' ซึ่งก็คือหน้า Dashboard นี้ -->
                                     <input type="hidden" name="action" value="update_note">
                                     <input type="hidden" name="redirect_to" value="inventory_board">
                                     <textarea name="note" class="form-control form-control-sm shadow-sm" rows="1" style="resize: none;" placeholder="พิมพ์หมายเหตุ...">{% if "อ้างอิงใบเสนอราคา:" not in order.note %}{{ order.note }}{% endif %}</textarea>
@@ -150,12 +155,12 @@
                             {% else %}
                                 <form action="{% url 'materials_ready' order.id %}" method="POST" class="d-inline">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-success shadow-sm rounded-pill fw-bold px-4 py-3 w-100" onclick="return confirm('⚠️ ตัดสต็อกวัตถุดิบ (GI) ออกจากคลังทันทีใช่หรือไม่?');">
+                                    <button type="submit" class="btn btn-success shadow-sm rounded-pill fw-bold px-4 py-3 w-100" onclick="return confirm('⚠️ ตรวจสอบของครบแล้วและยืนยันตัดสต็อกวัตถุดิบ (GI) ออกจากคลังทันทีใช่หรือไม่?');">
                                         <i class="fas fa-box-open me-1"></i> วัตถุดิบพร้อมผลิต<br><small>(ตัดสต็อก)</small>
                                     </button>
                                 </form>
                             {% endif %}
-                            
+
                             <a href="{% url 'print_bom' order.id %}" target="_blank" class="btn btn-outline-secondary shadow-sm rounded-pill w-100 mt-2 fw-bold" title="พิมพ์รายการจัดของ (BOM)">
                                 <i class="fas fa-print me-1"></i> พิมพ์ใบจัดของ
                             </a>

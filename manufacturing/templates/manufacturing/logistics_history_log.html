@@ -6,22 +6,35 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
 <style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .hover-card { transition: all 0.3s ease; }
     .hover-card:hover { transform: translateY(-2px); box-shadow: 0 .5rem 1rem rgba(0,0,0,.15)!important; }
 </style>
 
 <div class="container-fluid py-4 px-4">
     <!-- Header -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h3 class="fw-bold mb-0 text-dark"><i class="fas fa-history text-primary me-2"></i>ประวัติการจัดส่งทั้งหมด (Master Logistics Log)</h3>
-            <p class="text-muted small">รายการสินค้าที่จัดส่งและส่งมอบให้ลูกค้าเสร็จสมบูรณ์แล้ว</p>
+            <h3 class="fw-bold mb-1 text-dark"><i class="fas fa-history text-primary me-2"></i>ประวัติการจัดส่งทั้งหมด (Master Logistics Log)</h3>
+            <p class="text-muted small mb-0">รายการสินค้าที่จัดส่งและส่งมอบให้ลูกค้าเสร็จสมบูรณ์แล้ว</p>
         </div>
-        <div>
-            <a href="{% url 'logistics_board' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm bg-white hover-card">
-                <i class="fas fa-arrow-left me-1"></i> กลับกระดานขนส่ง
+
+        {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'logistics_board' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white hover-card">
+                <i class="fas fa-truck me-1"></i> กระดานจัดส่ง
             </a>
+            {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name or request.user.is_superuser or "Executive" in ugroups or "Manager_Team" in ugroups %}
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+            </a>
+            {% endif %}
         </div>
+        {% endwith %}
     </div>
 
     <!-- Filter System -->
@@ -96,7 +109,7 @@
                         </td>
                         <td class="text-center fw-bold text-dark">
                             {% if order.is_onsite %}
-                                {{ order.finish_date|date:"d/m/Y" }}
+                                {{ order.finish_date|date:"d/m/Y"|default:"-" }}
                             {% else %}
                                 {{ order.delivery_date|date:"d/m/Y"|default:"-" }}
                             {% endif %}
@@ -127,26 +140,32 @@
                 </tbody>
             </table>
         </div>
-        
-        <!-- Pagination -->
+
+        <!-- Pagination (พ่วงค่าตัวกรองครบทุกช่อง) -->
         {% if page_obj.has_other_pages %}
         <div class="card-footer bg-white py-3 border-top-0 d-flex justify-content-center">
             <nav>
                 <ul class="pagination pagination-sm mb-0 shadow-sm rounded-pill overflow-hidden">
                     {% if page_obj.has_previous %}
-                        <li class="page-item"><a class="page-link text-dark" href="?page={{ page_obj.previous_page_number }}{% if search_q %}&q={{ search_q }}{% endif %}">ก่อนหน้า</a></li>
+                        <li class="page-item">
+                            <a class="page-link text-dark" href="?page={{ page_obj.previous_page_number }}{% if search_q %}&q={{ search_q }}{% endif %}{% if search_transporter %}&transporter={{ search_transporter }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}">ก่อนหน้า</a>
+                        </li>
                     {% endif %}
-                    
+
                     {% for num in page_obj.paginator.page_range %}
                         {% if page_obj.number == num %}
                             <li class="page-item active"><span class="page-link bg-primary border-primary">{{ num }}</span></li>
                         {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
-                            <li class="page-item"><a class="page-link text-dark" href="?page={{ num }}{% if search_q %}&q={{ search_q }}{% endif %}">{{ num }}</a></li>
+                            <li class="page-item">
+                                <a class="page-link text-dark" href="?page={{ num }}{% if search_q %}&q={{ search_q }}{% endif %}{% if search_transporter %}&transporter={{ search_transporter }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}">{{ num }}</a>
+                            </li>
                         {% endif %}
                     {% endfor %}
-                    
+
                     {% if page_obj.has_next %}
-                        <li class="page-item"><a class="page-link text-dark" href="?page={{ page_obj.next_page_number }}{% if search_q %}&q={{ search_q }}{% endif %}">ถัดไป</a></li>
+                        <li class="page-item">
+                            <a class="page-link text-dark" href="?page={{ page_obj.next_page_number }}{% if search_q %}&q={{ search_q }}{% endif %}{% if search_transporter %}&transporter={{ search_transporter }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}">ถัดไป</a>
+                        </li>
                     {% endif %}
                 </ul>
             </nav>

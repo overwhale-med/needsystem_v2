@@ -1,18 +1,51 @@
 {% extends 'core/base.html' %}
 {% block content %}
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
 <div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-photo-video text-primary me-2"></i> ศูนย์รวมแฟ้มภาพ (Media Hub List)</h4>
-            <p class="text-muted small mb-0">ค้นหาและเลือกใบสั่งผลิตเพื่อเปิดดูแฟ้มภาพผลงาน หรือประวัติการแจ้งซ่อม</p>
+            <h3 class="fw-bold mb-1 text-dark"><i class="fas fa-photo-video text-primary me-2"></i>ศูนย์รวมแฟ้มภาพงานผลิต (Media Hub)</h3>
+            <p class="text-muted small mb-0">ค้นหาและเลือกใบสั่งผลิต (JOB) เพื่อเปิดดูแฟ้มภาพตรวจคุณภาพ (QC) หรือประวัติงานซ่อมบำรุง</p>
         </div>
+
+        {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+        <div class="d-flex gap-2 flex-wrap">
+            {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name or request.user.is_superuser or "Executive" in ugroups or "Manager_Team" in ugroups %}
+                <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+                </a>
+            {% elif "QC_Team" in ugroups %}
+                <a href="{% url 'qc_board' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับกระดาน QC
+                </a>
+            {% elif "Production_Team" in ugroups or "Production" in ugroups %}
+                <a href="{% url 'production_head_board' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับกระดานฝ่ายผลิต
+                </a>
+            {% elif "Knockdown_Sales_Team" in ugroups %}
+                <a href="{% url 'sales_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับแดชบอร์ดฝ่ายขาย
+                </a>
+            {% else %}
+                <button type="button" onclick="history.back();" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> ย้อนกลับ
+                </button>
+            {% endif %}
+        </div>
+        {% endwith %}
     </div>
 
     <!-- กล่องค้นหา -->
     <div class="card border-0 shadow-sm rounded-4 mb-4">
         <div class="card-body p-3 bg-light rounded-4">
             <form method="GET" class="row g-2 align-items-center">
-                <div class="col-md-4">
+                <div class="col-md-5">
                     <div class="input-group bg-white rounded-pill overflow-hidden border shadow-sm">
                         <span class="input-group-text bg-transparent border-0 ps-3"><i class="fas fa-search text-muted"></i></span>
                         <input type="text" name="q" class="form-control border-0 shadow-none px-2" placeholder="ค้นหาเลข JOB, ชื่อลูกค้า, หรือแบบบ้าน..." value="{{ search_q }}">
@@ -23,7 +56,7 @@
                 </div>
                 {% if search_q %}
                 <div class="col-md-1">
-                    <a href="{% url 'media_hub_list' %}" class="btn btn-outline-danger rounded-pill w-100 fw-bold shadow-sm" title="ล้างค่า"><i class="fas fa-redo-alt"></i></a>
+                    <a href="{% url 'media_hub_list' %}" class="btn btn-outline-danger rounded-pill w-100 fw-bold shadow-sm bg-white" title="ล้างค่า"><i class="fas fa-redo-alt"></i></a>
                 </div>
                 {% endif %}
             </form>
@@ -31,7 +64,7 @@
     </div>
 
     <!-- ตารางรายชื่อ -->
-    <div class="card border-0 shadow-sm rounded-4">
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="text-secondary small text-uppercase bg-light">
@@ -40,14 +73,14 @@
                         <th class="py-3 fw-bold">ข้อมูลลูกค้า / สินค้า</th>
                         <th class="py-3 fw-bold">พนักงานขาย</th>
                         <th class="py-3 fw-bold">ทีมช่างที่รับผิดชอบ</th>
-                        <th class="text-center py-3 fw-bold">จัดการ</th>
+                        <th class="text-center py-3 fw-bold pe-4">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for order in orders %}
                     <tr>
                         <td class="ps-4 py-3">
-                            <span class="badge bg-primary fs-6 shadow-sm">{{ order.code }}</span>
+                            <span class="badge bg-dark fs-6 shadow-sm">{{ order.code }}</span>
                         </td>
                         <td>
                             <div class="fw-bold text-dark">{{ order.customer_name|default:"-" }}</div>
@@ -59,8 +92,8 @@
                         <td>
                             <span class="badge bg-warning text-dark"><i class="fas fa-hard-hat me-1"></i>{{ order.production_team.name|default:"ไม่ระบุทีม" }}</span>
                         </td>
-                        <td class="text-center">
-                            <a href="{% url 'media_hub' order.id %}" target="_blank" class="btn btn-outline-primary rounded-pill fw-bold px-4 shadow-sm" style="font-size: 0.85rem;">
+                        <td class="text-center pe-4">
+                            <a href="{% url 'media_hub' order.id %}" class="btn btn-outline-primary rounded-pill fw-bold px-4 shadow-sm" style="font-size: 0.85rem;">
                                 <i class="fas fa-folder-open me-1"></i> เปิดแฟ้มภาพ
                             </a>
                         </td>

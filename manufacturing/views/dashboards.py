@@ -11,8 +11,26 @@ from manufacturing.models import (
     ServiceTicket
 )
 
+
+def _is_control_or_planner_user(user):
+    """เช็กว่าผู้ใช้งานสังกัดหอคอยควบคุม / แผนกวางแผนและควบคุมหรือไม่ (เพื่อแสดงปุ่มกลับศูนย์ควบคุมอัตโนมัติ)"""
+    user_groups = list(user.groups.values_list('name', flat=True))
+    if (
+        user.is_superuser
+        or 'Executive' in user_groups
+        or 'Manager_Team' in user_groups
+        or 'Control_Team' in user_groups
+        or 'Planner_Team' in user_groups
+    ):
+        return True
+    emp = getattr(user, 'employee', None)
+    if emp and emp.department and ('วางแผน' in emp.department.name or 'ควบคุม' in emp.department.name):
+        return True
+    return False
+
+
 # ==========================================
-# 🌟 [NEW] Control Dashboard (หอคอยควบคุม)
+# 🌟 Control Dashboard (ศูนย์บัญชาการแผนกวางแผนและควบคุมการผลิต)
 # ==========================================
 @login_required
 def control_dashboard(request):
@@ -20,27 +38,63 @@ def control_dashboard(request):
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
     is_supervisor = 'Supervisor_Team' in user_groups
 
-    if is_manager: template_name = 'dashboards/control/manager.html'
-    elif is_supervisor: template_name = 'dashboards/control/supervisor.html'
-    else: template_name = 'dashboards/control/staff.html'
+    if is_manager:
+        template_name = 'dashboards/control/manager.html'
+    elif is_supervisor:
+        template_name = 'dashboards/control/supervisor.html'
+    else:
+        template_name = 'dashboards/control/staff.html'
 
-    kpi1_planning = ProductionOrder.objects.filter(status__in=['NEW_JOB', 'WAITING_BLUEPRINT'], is_closed=False).count()
-    kpi2_purchasing = ProductionOrder.objects.filter(status='WAITING_MATERIALS', is_materials_ordered=False, ppo_ref__isnull=True, is_closed=False).count()
-    kpi3_inventory = ProductionOrder.objects.filter(status='WAITING_INVENTORY', is_closed=False).count()
-    kpi4_logistics = ProductionOrder.objects.filter(Q(status='COMPLETED') | Q(status='WAITING_QC') | Q(is_onsite=True)).filter(transporter__isnull=True, is_closed=False).distinct().count()
+    base_qs = ProductionOrder.objects.select_related(
+        'product', 'branch', 'production_team', 'salesperson', 'salesperson__branch',
+        'quotation_ref', 'delivery_status', 'transporter', 'blueprint_assignee'
+    ).filter(is_closed=False).exclude(
+        delivery_status__name__in=['ส่งมอบสำเร็จ', 'ลูกค้าเซ็นรับแล้ว', 'จัดส่งเรียบร้อย']
+    )
+
+    # คัดแยกรายการใบงานจริงในแต่ละคอขวด เพื่อแสดงในตารางสั่งการด้านล่างทันที
+    jobs_planning = list(base_qs.filter(status__in=['NEW_JOB', 'WAITING_BLUEPRINT', 'PLANNED']).order_by('start_date', '-id'))
+    jobs_purchasing = list(base_qs.filter(status='WAITING_MATERIALS', is_materials_ordered=False).order_by('start_date', '-id'))
+    jobs_inventory = list(base_qs.filter(status='WAITING_INVENTORY').order_by('start_date', '-id'))
+    jobs_in_production = list(base_qs.filter(status__in=['IN_PROGRESS', 'WAITING_QC', 'REWORK']).order_by('delivery_date', '-id'))
+    jobs_logistics = list(
+        base_qs.filter(Q(status='COMPLETED') | Q(status='WAITING_QC') | Q(is_onsite=True))
+        .filter(transporter__isnull=True)
+        .distinct()
+        .order_by('delivery_date', '-id')
+    )
+
+    branches = MfgBranch.objects.all().order_by('name')
+    teams = ProductionTeam.objects.all().order_by('name')
 
     context = {
-        'kpi1_planning': kpi1_planning, 'kpi2_purchasing': kpi2_purchasing,
-        'kpi3_inventory': kpi3_inventory, 'kpi4_logistics': kpi4_logistics,
-        'is_manager': is_manager, 'is_supervisor': is_supervisor,
+        'kpi1_planning': len(jobs_planning),
+        'kpi2_purchasing': len(jobs_purchasing),
+        'kpi3_inventory': len(jobs_inventory),
+        'kpi_in_production': len(jobs_in_production),
+        'kpi4_logistics': len(jobs_logistics),
+        'jobs_planning': jobs_planning,
+        'jobs_purchasing': jobs_purchasing,
+        'jobs_inventory': jobs_inventory,
+        'jobs_in_production': jobs_in_production,
+        'jobs_logistics': jobs_logistics,
+        'branches': branches,
+        'teams': teams,
+        'is_manager': is_manager,
+        'is_supervisor': is_supervisor,
     }
     return render(request, template_name, context)
 
+
 # ==========================================
-# 🌟 กระดานวางแผนการผลิต (Planner Board)
+# 🌟 กระดานวางแผนการผลิต (Planner Board - Kanban 4 ช่อง)
 # ==========================================
 @login_required
 def planner_board(request):
+    user_groups = list(request.user.groups.values_list('name', flat=True))
+    is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
+    is_supervisor = 'Supervisor_Team' in user_groups
+
     today = timezone.now().date()
     default_start = today - datetime.timedelta(days=30)
     default_end = today + datetime.timedelta(days=30)
@@ -54,16 +108,22 @@ def planner_board(request):
 
     orders = ProductionOrder.objects.select_related(
         'product', 'branch', 'production_team', 'salesperson', 'salesperson__branch', 'quotation_ref', 'delivery_status'
-    ).exclude(
+    ).prefetch_related('completed_departments').filter(is_closed=False).exclude(
         delivery_status__name__in=['ส่งมอบสำเร็จ', 'ลูกค้าเซ็นรับแล้ว', 'จัดส่งเรียบร้อย']
     ).order_by('-id')
 
-    if start_date: orders = orders.filter(start_date__gte=start_date)
-    if end_date: orders = orders.filter(start_date__lte=end_date)
-    if search_q: orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
-    if search_branch: orders = orders.filter(branch_id=search_branch)
-    if search_team: orders = orders.filter(production_team_id=search_team)
-    if search_salesperson: orders = orders.filter(salesperson_id=search_salesperson)
+    if start_date:
+        orders = orders.filter(start_date__gte=start_date)
+    if end_date:
+        orders = orders.filter(start_date__lte=end_date)
+    if search_q:
+        orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
+    if search_branch:
+        orders = orders.filter(branch_id=search_branch)
+    if search_team:
+        orders = orders.filter(production_team_id=search_team)
+    if search_salesperson:
+        orders = orders.filter(salesperson_id=search_salesperson)
 
     branches = MfgBranch.objects.all().order_by('name')
     teams = ProductionTeam.objects.all().order_by('name')
@@ -77,23 +137,22 @@ def planner_board(request):
         'prod_statuses': prod_statuses, 'deliv_statuses': deliv_statuses, 'transporters': transporters,
         'start_date': start_date, 'end_date': end_date, 'search_q': search_q,
         'search_branch': search_branch, 'search_team': search_team, 'search_salesperson': search_salesperson,
+        'is_manager': is_manager, 'is_supervisor': is_supervisor,
+        'can_return_control': _is_control_or_planner_user(request.user),
     })
 
+
 # ==========================================
-# 🌟 [UPDATED] กระดานแผนกผลิต (Production Dashboard)
+# 🌟 กระดานแผนกผลิต (Production Dashboard)
 # ==========================================
 @login_required
 def production_dashboard(request):
     user_groups = list(request.user.groups.values_list('name', flat=True))
 
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    # ระบบจะเช็กว่ามีตำแหน่ง Supervisor และอยู่แผนก Production หรือไม่
-    is_supervisor = 'Supervisor_Team' in user_groups and 'Production_Team' in user_groups
+    is_supervisor = 'Supervisor_Team' in user_groups and ('Production_Team' in user_groups or _is_control_or_planner_user(request.user))
 
     today = timezone.now().date()
-    default_start = today - datetime.timedelta(days=30)
-    default_end = today + datetime.timedelta(days=30)
-
     current_monday = today - datetime.timedelta(days=today.weekday())
     current_sunday = current_monday + datetime.timedelta(days=6)
     next_monday = current_monday + datetime.timedelta(days=7)
@@ -102,11 +161,15 @@ def production_dashboard(request):
     thai_year_curr = str(current_sunday.year + 543)[-2:]
     thai_year_next = str(next_sunday.year + 543)[-2:]
 
-    if current_monday.month == current_sunday.month: str_current_week = f"{current_monday.day}-{current_sunday.day}/{current_monday.month}/{thai_year_curr}"
-    else: str_current_week = f"{current_monday.day}/{current_monday.month}-{current_sunday.day}/{current_sunday.month}/{thai_year_curr}"
+    if current_monday.month == current_sunday.month:
+        str_current_week = f"{current_monday.day}-{current_sunday.day}/{current_monday.month}/{thai_year_curr}"
+    else:
+        str_current_week = f"{current_monday.day}/{current_monday.month}-{current_sunday.day}/{current_sunday.month}/{thai_year_curr}"
 
-    if next_monday.month == next_sunday.month: str_next_week = f"{next_monday.day}-{next_sunday.day}/{next_monday.month}/{thai_year_next}"
-    else: str_next_week = f"{next_monday.day}/{next_monday.month}-{next_sunday.day}/{next_sunday.month}/{thai_year_next}"
+    if next_monday.month == next_sunday.month:
+        str_next_week = f"{next_monday.day}-{next_sunday.day}/{next_monday.month}/{thai_year_next}"
+    else:
+        str_next_week = f"{next_monday.day}/{next_monday.month}-{next_sunday.day}/{next_sunday.month}/{thai_year_next}"
 
     search_q = request.GET.get('q', '')
     search_branch = request.GET.get('branch', '')
@@ -118,46 +181,51 @@ def production_dashboard(request):
         status__in=['WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'REWORK'], is_closed=False
     ).order_by('start_date', '-id')
 
-    # 🌟 [UPDATED] กรองคิวงานแยกตามระดับสิทธิ์ 🌟
     emp = getattr(request.user, 'employee', None)
+    is_control_viewer = _is_control_or_planner_user(request.user)
 
-    # 1. ถ้าเป็นผู้บริหาร หรือ หอคอยควบคุม (Manager) -> เห็นทุกทีม (ไม่กรอง)
-    if is_manager:
+    if is_manager or is_control_viewer:
         pass
-    # 2. ถ้าเป็นโฟร์แมน/หัวหน้าทีม (Supervisor) หรือ ช่างทั่วไป (Staff) -> เห็นเฉพาะทีมตัวเอง
     elif emp and emp.production_team:
         orders = orders.filter(production_team=emp.production_team)
-    # 3. เซฟตี้: ถ้าเป็นหัวหน้าแต่ยังไม่มีการตั้งสังกัดทีมในระบบ -> ไม่แสดงงานให้เห็น
     else:
         orders = ProductionOrder.objects.none()
 
-    if search_q: orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
-    if search_branch: orders = orders.filter(branch_id=search_branch)
-    if search_team: orders = orders.filter(production_team_id=search_team)
+    if search_q:
+        orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
+    if search_branch:
+        orders = orders.filter(branch_id=search_branch)
+    if search_team:
+        orders = orders.filter(production_team_id=search_team)
 
     def format_week_range(d):
         iso_y, iso_w, _ = d.isocalendar()
         monday = datetime.date.fromisocalendar(iso_y, iso_w, 1)
         sunday = monday + datetime.timedelta(days=6)
         y_str = str(sunday.year + 543)[-2:]
-        if monday.month == sunday.month: return f"จ.{monday.day}-อา.{sunday.day}/{monday.month}/{y_str}"
-        else: return f"จ.{monday.day}/{monday.month}-อา.{sunday.day}/{sunday.month}/{y_str}"
+        if monday.month == sunday.month:
+            return f"จ.{monday.day}-อา.{sunday.day}/{monday.month}/{y_str}"
+        else:
+            return f"จ.{monday.day}/{monday.month}-อา.{sunday.day}/{sunday.month}/{y_str}"
 
     col1_upcoming, col2_current, col3_overdue, col4_rework = [], [], [], []
 
     for order in orders:
         order.display_cohort = format_week_range(order.start_date)
-        if order.status == 'REWORK': col4_rework.append(order)
+        if order.status == 'REWORK':
+            col4_rework.append(order)
         else:
-            if order.start_date >= next_monday: col1_upcoming.append(order)
-            elif order.start_date >= current_monday: col2_current.append(order)
-            else: col3_overdue.append(order)
+            if order.start_date >= next_monday:
+                col1_upcoming.append(order)
+            elif order.start_date >= current_monday:
+                col2_current.append(order)
+            else:
+                col3_overdue.append(order)
 
     branches = MfgBranch.objects.all().order_by('name')
     prod_statuses = ProductionStatus.objects.all().order_by('sequence', 'id')
 
-    # 🌟 [UPDATED] ล็อกรายชื่อทีมใน Dropdown ให้ตรงกับสิทธิ์
-    if is_manager:
+    if is_manager or is_control_viewer:
         teams = ProductionTeam.objects.all().order_by('name')
     elif emp and emp.production_team:
         teams = ProductionTeam.objects.filter(id=emp.production_team.id)
@@ -167,6 +235,7 @@ def production_dashboard(request):
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
         'orders': orders,
         'col1_upcoming': col1_upcoming, 'col2_current': col2_current,
         'col3_overdue': col3_overdue, 'col4_rework': col4_rework,
@@ -175,65 +244,70 @@ def production_dashboard(request):
         'search_q': search_q, 'search_branch': search_branch, 'search_team': search_team,
     }
 
-    # เลือกหน้าจอ
-    if is_manager or is_supervisor:
+    if is_manager or is_supervisor or is_control_viewer:
         return render(request, 'dashboards/production/supervisor.html', context)
     else:
         return render(request, 'dashboards/production/staff.html', context)
 
+
 # ==========================================
-# 🌟 [UPDATED] กระดานแผนกตรวจสอบคุณภาพ (QC Board)
+# 🌟 กระดานแผนกตรวจสอบคุณภาพ (QC Board)
 # ==========================================
 @login_required
 def qc_board(request):
     user_groups = list(request.user.groups.values_list('name', flat=True))
-
-    # เช็กสิทธิ์หัวหน้าแผนก
+    is_control_viewer = _is_control_or_planner_user(request.user)
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = 'Supervisor_Team' in user_groups and 'QC_Team' in user_groups
+    is_supervisor = ('Supervisor_Team' in user_groups and 'QC_Team' in user_groups) or is_control_viewer
 
     today = timezone.now().date()
-    default_start = today - datetime.timedelta(days=30)
-    default_end = today + datetime.timedelta(days=30)
-
     current_monday = today - datetime.timedelta(days=today.weekday())
     current_sunday = current_monday + datetime.timedelta(days=6)
     thai_year_curr = str(current_sunday.year + 543)[-2:]
 
-    if current_monday.month == current_sunday.month: str_current_week = f"{current_monday.day}-{current_sunday.day}/{current_monday.month}/{thai_year_curr}"
-    else: str_current_week = f"{current_monday.day}/{current_monday.month}-{current_sunday.day}/{current_sunday.month}/{thai_year_curr}"
+    if current_monday.month == current_sunday.month:
+        str_current_week = f"{current_monday.day}-{current_sunday.day}/{current_monday.month}/{thai_year_curr}"
+    else:
+        str_current_week = f"{current_monday.day}/{current_monday.month}-{current_sunday.day}/{current_sunday.month}/{thai_year_curr}"
 
     search_q = request.GET.get('q', '')
     search_branch = request.GET.get('branch', '')
     search_team = request.GET.get('team', '')
 
-    # ดึงคิวงานที่รอตรวจ หรือ ตีกลับ
     orders = ProductionOrder.objects.select_related(
         'product', 'branch', 'production_team', 'salesperson', 'salesperson__branch', 'quotation_ref'
     ).prefetch_related('qc_logs').filter(
         status__in=['WAITING_QC', 'REWORK'], is_closed=False
     ).order_by('start_date', '-id')
 
-    if search_q: orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
-    if search_branch: orders = orders.filter(branch_id=search_branch)
-    if search_team: orders = orders.filter(production_team_id=search_team)
+    if search_q:
+        orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
+    if search_branch:
+        orders = orders.filter(branch_id=search_branch)
+    if search_team:
+        orders = orders.filter(production_team_id=search_team)
 
     def format_week_range(d):
         iso_y, iso_w, _ = d.isocalendar()
         monday = datetime.date.fromisocalendar(iso_y, iso_w, 1)
         sunday = monday + datetime.timedelta(days=6)
         y_str = str(sunday.year + 543)[-2:]
-        if monday.month == sunday.month: return f"จ.{monday.day}-อา.{sunday.day}/{monday.month}/{y_str}"
-        else: return f"จ.{monday.day}/{monday.month}-อา.{sunday.day}/{sunday.month}/{y_str}"
+        if monday.month == sunday.month:
+            return f"จ.{monday.day}-อา.{sunday.day}/{monday.month}/{y_str}"
+        else:
+            return f"จ.{monday.day}/{monday.month}-อา.{sunday.day}/{sunday.month}/{y_str}"
 
     col1_current, col2_overdue, col3_rework = [], [], []
 
     for order in orders:
         order.display_cohort = format_week_range(order.start_date)
-        if order.status == 'REWORK': col3_rework.append(order)
+        if order.status == 'REWORK':
+            col3_rework.append(order)
         elif order.status == 'WAITING_QC':
-            if order.start_date < current_monday: col2_overdue.append(order)
-            else: col1_current.append(order)
+            if order.start_date < current_monday:
+                col2_overdue.append(order)
+            else:
+                col1_current.append(order)
 
     branches = MfgBranch.objects.all().order_by('name')
     teams = ProductionTeam.objects.all().order_by('name')
@@ -241,6 +315,7 @@ def qc_board(request):
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
         'orders': orders,
         'col1_current': col1_current,
         'col2_overdue': col2_overdue,
@@ -250,52 +325,11 @@ def qc_board(request):
         'search_q': search_q, 'search_branch': search_branch, 'search_team': search_team,
     }
 
-    # เลือกหน้าจอ
     if is_manager or is_supervisor:
         return render(request, 'dashboards/qc/supervisor.html', context)
     else:
         return render(request, 'dashboards/qc/staff.html', context)
 
-# ==========================================
-# 🌟 กระดานแผนกจัดส่งสินค้า (Logistics Board)
-# ==========================================
-@login_required
-def logistics_board(request):
-    orders = ProductionOrder.objects.select_related(
-        'product', 'branch', 'transporter', 'delivery_status', 'quotation_ref', 'logistics_claim'
-    ).filter(
-        Q(status='COMPLETED') | Q(status='WAITING_QC') | Q(is_onsite=True)
-    ).order_by('delivery_date', '-id')
-
-    col1_pending, col2_delivering, col3_delivered = [], [], []
-
-    for order in orders:
-        order.actual_balance = Decimal('0')
-        if order.quotation_ref:
-            inv = None
-            if hasattr(order.quotation_ref, 'invoice_set'): inv = order.quotation_ref.invoice_set.first()
-            elif hasattr(order.quotation_ref, 'invoice'): inv = order.quotation_ref.invoice
-
-            if inv: order.actual_balance = getattr(inv, 'balance_amount', Decimal('0'))
-            else:
-                grand_total = getattr(order.quotation_ref, 'grand_total', Decimal('0'))
-                deposit = getattr(order.quotation_ref, 'deposit_amount', Decimal('0'))
-                order.actual_balance = getattr(order.quotation_ref, 'balance_due', grand_total - deposit)
-
-        if order.transporter is None: col1_pending.append(order)
-        elif order.delivery_status and order.delivery_status.name in ['ส่งมอบสำเร็จ', 'ลูกค้าเซ็นรับแล้ว', 'จัดส่งเรียบร้อย']:
-            col3_delivered.append(order)
-        else: col2_delivering.append(order)
-
-    transporters = Transporter.objects.all().order_by('name')
-    delivery_statuses = DeliveryStatus.objects.all().order_by('name')
-    claims = LogisticsClaim.objects.all().order_by('-created_at')[:20]
-
-    return render(request, 'manufacturing/logistics_board.html', {
-        'orders': orders, 'col1_pending': col1_pending, 'col2_delivering': col2_delivering,
-        'col3_delivered': col3_delivered, 'transporters': transporters,
-        'delivery_statuses': delivery_statuses, 'claims': claims
-    })
 
 # ==========================================
 # 🌟 กระดานคิวงานแจ้งซ่อม (Service Board)
@@ -308,8 +342,10 @@ def service_board(request):
 
     completed_count = 0
     for t in tickets:
-        if t.status in ['PENDING', 'WAITING_APPROVAL']: col1_pending.append(t)
-        elif t.status == 'IN_PROGRESS': col2_inprogress.append(t)
+        if t.status in ['PENDING', 'WAITING_APPROVAL']:
+            col1_pending.append(t)
+        elif t.status == 'IN_PROGRESS':
+            col2_inprogress.append(t)
         elif t.status in ['COMPLETED', 'CANCELLED']:
             if completed_count < 30:
                 col3_completed.append(t)
@@ -319,11 +355,13 @@ def service_board(request):
 
     return render(request, 'manufacturing/service_board.html', {
         'col1_pending': col1_pending, 'col2_inprogress': col2_inprogress,
-        'col3_completed': col3_completed, 'teams': teams
+        'col3_completed': col3_completed, 'teams': teams,
+        'can_return_control': _is_control_or_planner_user(request.user),
     })
 
+
 # ==========================================
-# 🌟 [UPDATED] กระดานออกแบบและประเมินราคา (Blueprint Dashboard)
+# 🌟 กระดานออกแบบและประเมินราคา (Blueprint Dashboard)
 # ==========================================
 @login_required
 def blueprint_dashboard(request):
@@ -332,18 +370,17 @@ def blueprint_dashboard(request):
 
     user_groups = list(request.user.groups.values_list('name', flat=True))
     current_emp = getattr(request.user, 'employee', None)
+    is_control_viewer = _is_control_or_planner_user(request.user)
 
-    is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
+    is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups or is_control_viewer
     is_supervisor = 'Supervisor_Team' in user_groups and ('Blueprint_Team' in user_groups or 'Blueprint' in user_groups)
 
-    # ดึงรายชื่อทีมงานในแผนกออกแบบ (สำหรับ Dropdown มอบหมายงานของหัวหน้า)
     blueprint_staff_list = Employee.objects.select_related('user').filter(
         Q(user__groups__name__in=['Blueprint_Team', 'Blueprint']) |
         Q(department__name__icontains='แบบ') |
         Q(department__name__icontains='ดีไซน์')
     ).exclude(status='resigned').distinct().order_by('first_name')
 
-    # 1. คิวงานใบสั่งผลิตจริง (JOB หลังมัดจำ)
     waiting_blueprint_jobs = ProductionOrder.objects.select_related(
         'product', 'salesperson', 'salesperson__branch', 'quotation_ref', 'blueprint_assignee'
     ).prefetch_related('materials', 'blueprint_logs').filter(
@@ -356,7 +393,6 @@ def blueprint_dashboard(request):
         status='PLANNED', is_closed=False
     ).order_by('start_date', '-id')
 
-    # 2. คิวคำขอออกแบบ & ถอด BOM ก่อนมัดจำจากใบเสนอราคา (BPR)
     bpr_qs = BlueprintRequest.objects.select_related(
         'quotation', 'product', 'requested_by', 'requested_by__department', 'assigned_to', 'approved_by'
     ).prefetch_related('bom_items__raw_material', 'chat_messages')
@@ -365,7 +401,6 @@ def blueprint_dashboard(request):
     bpr_waiting_review = bpr_qs.filter(status='WAITING_REVIEW').order_by('-created_at')
     bpr_history = bpr_qs.filter(status='APPROVED').order_by('-approved_at')[:50]
 
-    # กรณีเป็นพนักงานระดับปฏิบัติการ (Staff): กรองให้เห็นเฉพาะงานที่หัวหน้าจ่ายให้ตัวเองเท่านั้น!
     if not (is_manager or is_supervisor):
         if current_emp:
             waiting_blueprint_jobs = waiting_blueprint_jobs.filter(blueprint_assignee=current_emp)
@@ -382,7 +417,6 @@ def blueprint_dashboard(request):
             bpr_waiting_review = BlueprintRequest.objects.none()
             bpr_history = BlueprintRequest.objects.none()
 
-    # 3. ประวัติแบบแปลน JOB ที่อนุมัติแล้ว
     history_jobs_qs = ProductionOrder.objects.select_related(
         'product', 'salesperson', 'salesperson__branch', 'blueprint_approved_by', 'blueprint_claim', 'blueprint_assignee'
     ).filter(blueprint_approved_at__isnull=False)
@@ -406,6 +440,7 @@ def blueprint_dashboard(request):
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
         'blueprint_staff_list': blueprint_staff_list,
         'kpi_waiting_blueprint': total_waiting_design,
         'kpi_waiting_bom': total_waiting_review,
@@ -419,7 +454,6 @@ def blueprint_dashboard(request):
         'master_bom_count': master_bom_count,
     }
 
-    # 4. ข้อมูลเฉพาะระดับหัวหน้าแผนก / ผู้จัดการ (ตั้งเบิกผลงาน JOB)
     if is_manager or is_supervisor:
         claim_filter = {
             'status__in': ['WAITING_MATERIALS', 'WAITING_INVENTORY', 'IN_PROGRESS', 'WAITING_QC', 'REWORK', 'COMPLETED'],
@@ -449,20 +483,19 @@ def blueprint_dashboard(request):
     else:
         return render(request, 'dashboards/blueprint/staff.html', context)
 
+
 # ==========================================
-# 🌟 [UPDATED] กระดานแผนกจัดซื้อ (Purchasing Dashboard)
+# 🌟 กระดานแผนกจัดซื้อ (Purchasing Dashboard)
 # ==========================================
 @login_required
 def purchasing_dashboard(request):
     from purchasing.models import PurchasePreparation
 
     user_groups = list(request.user.groups.values_list('name', flat=True))
-
-    # ผู้จัดการฝ่าย หรือ หัวหน้าแผนกจัดซื้อ
+    is_control_viewer = _is_control_or_planner_user(request.user)
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = 'Supervisor_Team' in user_groups and 'Purchasing_Team' in user_groups
+    is_supervisor = ('Supervisor_Team' in user_groups and 'Purchasing_Team' in user_groups) or is_control_viewer
 
-    # 1. ดึงรายการใบสั่งผลิต (JOB) ที่ค้างสั่งของ (ยังไม่ได้รวมเข้าใบ PPO)
     available_jobs = ProductionOrder.objects.select_related(
         'product', 'salesperson', 'quotation_ref', 'branch'
     ).filter(
@@ -474,7 +507,6 @@ def purchasing_dashboard(request):
 
     kpi_waiting_jobs = available_jobs.count()
 
-    # 2. ดึงใบเตรียมสั่งซื้อ (PPO) ที่สร้างไว้แล้ว แต่ยังมีรายการ JOB ที่ยังไม่ได้สั่งของจริง (แทนการใช้ฟิลด์ status ที่ไม่มีอยู่)
     pending_ppos_qs = PurchasePreparation.objects.select_related('created_by').prefetch_related(
         'production_orders'
     ).filter(
@@ -487,21 +519,20 @@ def purchasing_dashboard(request):
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
         'kpi_waiting_jobs': kpi_waiting_jobs,
         'kpi_pending_ppo': kpi_pending_ppo,
         'available_jobs': available_jobs,
     }
 
-    # 3. กรณีพนักงานจัดซื้อกดเลือกรวม JOB เพื่อสร้างใบเตรียมสั่งซื้อ (PPO)
     if request.method == 'POST' and not (is_manager or is_supervisor):
         selected_job_ids = request.POST.getlist('job_ids')
         if selected_job_ids:
             ppo = PurchasePreparation.objects.create(created_by=getattr(request.user, 'employee', None))
             jobs = ProductionOrder.objects.filter(id__in=selected_job_ids)
             ppo.production_orders.set(jobs)
-            jobs.update(ppo_ref=ppo)
+            jobs.update(ppo_ref=ppo.code)
 
-    # 4. เลือกหน้าจอให้ตรงกับตำแหน่ง
     if is_manager or is_supervisor:
         context.update({
             'pending_ppos': pending_ppos_qs,
@@ -510,25 +541,26 @@ def purchasing_dashboard(request):
     else:
         return render(request, 'dashboards/purchasing/staff.html', context)
 
+
 # ==========================================
-# 🌟 [NEW] กระดานแผนกคลังสินค้า (Inventory Dashboard)
+# 🌟 กระดานแผนกคลังสินค้า (Inventory Dashboard)
 # ==========================================
 @login_required
 def inventory_dashboard(request):
     user_groups = list(request.user.groups.values_list('name', flat=True))
-
+    is_control_viewer = _is_control_or_planner_user(request.user)
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = 'Supervisor_Team' in user_groups and 'Inventory_Team' in user_groups
+    is_supervisor = ('Supervisor_Team' in user_groups and ('Inventory_Team' in user_groups or 'Inventory' in user_groups)) or is_control_viewer
 
-    # 1. ดึงคิวงานที่ 'รอเบิกวัตถุดิบ'
     orders = ProductionOrder.objects.select_related(
         'quotation_ref', 'salesperson', 'branch', 'production_team', 'product'
-    ).filter(status='WAITING_INVENTORY', is_closed=False).order_by('status', '-id')
+    ).prefetch_related('materials__raw_material').filter(
+        status='WAITING_INVENTORY', is_closed=False
+    ).order_by('status', '-id')
 
     virtual_stock = {}
     shortage_count = 0
 
-    # ลอจิกคำนวณของขาดสุดเจ๋งของคุณปอนด์
     for order in orders:
         shortage = []
         for item in order.materials.all():
@@ -550,23 +582,21 @@ def inventory_dashboard(request):
         if order.has_shortage:
             shortage_count += 1
 
-    # 2. เตรียมข้อมูลพื้นฐาน (KPI เบื้องต้น)
     kpi_waiting_inventory = orders.count()
     kpi_shortage_jobs = shortage_count
 
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
         'orders': orders,
         'kpi_waiting_inventory': kpi_waiting_inventory,
         'kpi_shortage_jobs': kpi_shortage_jobs,
     }
 
-    # 3. แยกข้อมูลตามสิทธิ์ (Role-based Routing)
     if is_manager or is_supervisor:
         from inventory.models import InventoryDoc
 
-        # ดึงประวัติการเบิกจ่ายย้อนหลัง (เฉพาะระดับหัวหน้า)
         history_docs = InventoryDoc.objects.select_related('created_by').filter(
             doc_type='GI', reference__startswith='เบิกผลิต'
         ).order_by('-created_at')[:30]
@@ -577,77 +607,95 @@ def inventory_dashboard(request):
                 job_code = doc.reference.replace("เบิกผลิต ", "").strip()
                 job_codes.append(job_code)
                 doc.extracted_job_code = job_code
-            else: doc.extracted_job_code = None
+            else:
+                doc.extracted_job_code = None
 
         jobs_with_qt = ProductionOrder.objects.filter(code__in=job_codes).select_related('quotation_ref')
         job_to_qt_map = {job.code: (job.quotation_ref.code if job.quotation_ref else "ไม่มีอ้างอิง") for job in jobs_with_qt}
 
         for doc in history_docs:
-            if doc.extracted_job_code: doc.qt_code = job_to_qt_map.get(doc.extracted_job_code, "ไม่พบข้อมูล")
-            else: doc.qt_code = "-"
+            if doc.extracted_job_code:
+                doc.qt_code = job_to_qt_map.get(doc.extracted_job_code, "ไม่พบข้อมูล")
+            else:
+                doc.qt_code = "-"
 
         context.update({'history_docs': history_docs})
         return render(request, 'dashboards/inventory/supervisor.html', context)
     else:
-        # พนักงานเบิกของ (Staff)
         return render(request, 'dashboards/inventory/staff.html', context)
 
+
 # ==========================================
-# 🌟 [NEW] กระดานแผนกจัดส่ง (Logistics Board)
+# 🌟 กระดานแผนกจัดส่งสินค้า (Logistics Board — ซ่อมรวมร่างสมบูรณ์ 100%)
 # ==========================================
 @login_required
 def logistics_board(request):
     user_groups = list(request.user.groups.values_list('name', flat=True))
-
-    # เช็กสิทธิ์
+    is_control_viewer = _is_control_or_planner_user(request.user)
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = 'Supervisor_Team' in user_groups and 'Logistics_Team' in user_groups
+    is_supervisor = ('Supervisor_Team' in user_groups and ('Logistics_Team' in user_groups or 'Logistics' in user_groups)) or is_control_viewer
 
-    # ดึงคิวงานที่อยู่ในสถานะจัดส่ง
     orders = ProductionOrder.objects.select_related(
-        'product', 'branch', 'production_team', 'salesperson', 'quotation_ref', 'transporter', 'delivery_status'
-    ).filter(status='LOGISTICS', is_closed=False).order_by('delivery_date', 'id')
+        'product', 'branch', 'production_team', 'salesperson', 'transporter',
+        'delivery_status', 'quotation_ref', 'logistics_claim'
+    ).filter(
+        Q(status='COMPLETED') | Q(status='WAITING_QC') | Q(is_onsite=True),
+        is_closed=False
+    ).order_by('delivery_date', '-id')
 
     col1_pending, col2_delivering, col3_delivered = [], [], []
 
-    # คัดแยกงานลง 3 คอลัมน์
     for order in orders:
-        if order.delivery_status and order.delivery_status.is_completed:
-            col3_delivered.append(order)
-        elif order.transporter and order.delivery_date:
-            col2_delivering.append(order)
-        else:
-            col1_pending.append(order)
+        order.actual_balance = Decimal('0')
+        if order.quotation_ref:
+            inv = None
+            if hasattr(order.quotation_ref, 'invoice_set'):
+                inv = order.quotation_ref.invoice_set.first()
+            elif hasattr(order.quotation_ref, 'invoice'):
+                inv = order.quotation_ref.invoice
 
-    # 🌟 [NEW] สำหรับพนักงานขับรถ: กรองดูเฉพาะรถตัวเอง
+            if inv:
+                order.actual_balance = getattr(inv, 'balance_amount', Decimal('0'))
+            else:
+                grand_total = getattr(order.quotation_ref, 'grand_total', Decimal('0'))
+                deposit = getattr(order.quotation_ref, 'deposit_amount', Decimal('0'))
+                order.actual_balance = getattr(order.quotation_ref, 'balance_due', grand_total - deposit)
+
+        if order.transporter is None:
+            col1_pending.append(order)
+        elif order.delivery_status and order.delivery_status.name in ['ส่งมอบสำเร็จ', 'ลูกค้าเซ็นรับแล้ว', 'จัดส่งเรียบร้อย']:
+            col3_delivered.append(order)
+        else:
+            col2_delivering.append(order)
+
     my_delivering_jobs = []
     if not (is_manager or is_supervisor):
         emp = getattr(request.user, 'employee', None)
-        # ถ้าระบบผูก User เข้ากับ Transporter ให้กรองตรงนี้ (สมมติว่าดูจากชื่อคนขับชั่วคราว)
-        if emp:
+        if emp and emp.first_name:
             for job in col2_delivering:
-                if job.transporter and job.transporter.driver_name == request.user.first_name:
+                if job.transporter and job.transporter.driver_name and emp.first_name in job.transporter.driver_name:
                     my_delivering_jobs.append(job)
-        else:
-            # ถ้าไม่มีการผูก ให้พนักงานเห็นรถที่กำลังวิ่งทั้งหมดไปก่อน เพื่อให้ช่วยกันอัปเดตได้
+        if not my_delivering_jobs:
             my_delivering_jobs = col2_delivering
 
-    from logistics.models import Transporter, DeliveryStatus
-    transporters = Transporter.objects.filter(is_active=True).order_by('name')
-    delivery_statuses = DeliveryStatus.objects.all().order_by('sequence', 'id')
+    transporters = Transporter.objects.all().order_by('name')
+    delivery_statuses = DeliveryStatus.objects.all().order_by('name')
+    claims = LogisticsClaim.objects.all().order_by('-created_at')[:20]
 
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
+        'can_return_control': is_control_viewer,
+        'orders': orders,
         'col1_pending': col1_pending,
         'col2_delivering': col2_delivering,
         'col3_delivered': col3_delivered,
         'my_delivering_jobs': my_delivering_jobs,
         'transporters': transporters,
         'delivery_statuses': delivery_statuses,
+        'claims': claims,
     }
 
-    # เลือกหน้าจอ
     if is_manager or is_supervisor:
         return render(request, 'dashboards/logistics/supervisor.html', context)
     else:

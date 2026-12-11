@@ -5,21 +5,38 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
 <style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .flatpickr-input { background-color: #fff !important; cursor: pointer; }
 </style>
 
 <div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h3 class="fw-bold mb-0 text-dark"><i class="fas fa-history text-secondary me-2"></i>ประวัติใบเบิกค่าขนส่ง</h3>
-            <p class="text-muted small">ค้นหาและพิมพ์ย้อนหลัง ใบตั้งเบิกค่ารถรับจ้าง / ค่าขนส่ง</p>
+            <h3 class="fw-bold mb-1 text-dark"><i class="fas fa-file-invoice-dollar text-warning me-2"></i>ประวัติใบเบิกค่าขนส่ง (Logistics Claims)</h3>
+            <p class="text-muted small mb-0">ค้นหาและพิมพ์ย้อนหลัง ใบตั้งเบิกค่ารถรับจ้าง / ค่าขนส่งสินค้า</p>
         </div>
-        
-        {% if request.user.is_superuser or 'บัญชี' in request.user.employee.department.name|default:'' or 'Account' in request.user.employee.department.name|default:'' %}
-            <a href="{% url 'accounting_dashboard' %}" class="btn btn-outline-secondary rounded-pill shadow-sm"><i class="fas fa-arrow-left me-2"></i> กลับหน้ารายการ</a>
-        {% else %}
-            <a href="{% url 'logistics_board' %}" class="btn btn-outline-secondary rounded-pill shadow-sm"><i class="fas fa-arrow-left me-2"></i> กลับหน้ารายการ</a>
-        {% endif %}
+
+        <div class="d-flex gap-2 flex-wrap">
+            {% if "Accounting_Team" in ugroups or "บัญชี" in dept_name or "Account" in dept_name %}
+                <a href="{% url 'accounting_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับแดชบอร์ดบัญชี
+                </a>
+            {% else %}
+                <a href="{% url 'logistics_board' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white">
+                    <i class="fas fa-truck me-1"></i> กลับกระดานจัดส่ง
+                </a>
+                {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name or request.user.is_superuser or "Executive" in ugroups or "Manager_Team" in ugroups %}
+                <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+                </a>
+                {% endif %}
+            {% endif %}
+        </div>
     </div>
 
     <div class="card border-0 shadow-sm rounded-4 mb-4">
@@ -51,8 +68,11 @@
                     <label class="form-label small text-muted fw-bold">ชื่อลูกค้า</label>
                     <input type="text" name="q_customer" class="form-control form-control-sm" placeholder="ค้นหาชื่อลูกค้า..." value="{{ q_customer }}">
                 </div>
-                <div class="col-md-1 d-flex align-items-end">
-                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold"><i class="fas fa-search"></i> ค้นหา</button>
+                <div class="col-md-1 d-flex gap-1 align-items-end">
+                    <button type="submit" class="btn btn-dark btn-sm w-100 fw-bold rounded-pill"><i class="fas fa-search"></i> ค้นหา</button>
+                    {% if start_date or end_date or q_transporter or q_job or q_customer %}
+                    <a href="{% url 'logistics_claim_history' %}" class="btn btn-outline-danger btn-sm rounded-circle" title="ล้างค่า"><i class="fas fa-times"></i></a>
+                    {% endif %}
                 </div>
             </form>
         </div>
@@ -78,51 +98,51 @@
                         <td class="ps-4">{{ claim.created_at|date:"d/m/Y H:i" }}</td>
                         <td><span class="badge bg-secondary">{{ claim.code }}</span></td>
                         <td>
-                            <div class="fw-bold text-dark">{{ claim.transporter.name }}</div>
+                            <div class="fw-bold text-dark">{{ claim.transporter.name|default:"-" }}</div>
                             <div class="small text-muted"><i class="fas fa-id-card me-1"></i>{{ claim.transporter.driver_name|default:"-" }}</div>
                         </td>
                         <td class="text-center"><span class="badge bg-light text-dark border">{{ claim.total_jobs }} งาน</span></td>
                         <td class="text-end fw-bold text-danger">฿{{ claim.total_amount|floatformat:2|intcomma }}</td>
                         <td class="text-center">
                             {% if claim.status == 'PENDING' %}
-                            <span class="badge bg-warning text-dark"><i class="fas fa-hourglass-half"></i> รอจ่ายเงิน</span>
+                            <span class="badge bg-warning text-dark rounded-pill px-3"><i class="fas fa-hourglass-half me-1"></i> รอจ่ายเงิน</span>
                             {% elif claim.status == 'PAID' %}
-                            <span class="badge bg-success"><i class="fas fa-check"></i> จ่ายแล้ว</span>
+                            <span class="badge bg-success rounded-pill px-3"><i class="fas fa-check me-1"></i> จ่ายแล้ว</span>
                             {% else %}
-                            <span class="badge bg-danger"><i class="fas fa-times"></i> ไม่อนุมัติ</span>
+                            <span class="badge bg-danger rounded-pill px-3"><i class="fas fa-times me-1"></i> ไม่อนุมัติ</span>
                             {% endif %}
                         </td>
                         <td class="text-center pe-4">
                             <div class="d-flex justify-content-center gap-2">
                                 {% if claim.status == 'PENDING' %}
-                                    {% if request.user.is_superuser or 'บัญชี' in request.user.employee.department.name|default:'' or 'Account' in request.user.employee.department.name|default:'' %}
+                                    {% if request.user.is_superuser or "Accounting_Team" in ugroups or "บัญชี" in dept_name or "Account" in dept_name %}
                                     <button type="button" class="btn btn-sm btn-success rounded-pill shadow-sm fw-bold px-3" data-bs-toggle="modal" data-bs-target="#payClaimModal{{ claim.id }}">
                                         <i class="fas fa-money-check-alt me-1"></i> ทำจ่าย
                                     </button>
                                     {% endif %}
                                 {% endif %}
-                                
-                                <a href="{% url 'print_logistics_claim' claim.id %}" target="_blank" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm" title="พิมพ์ใบเบิก">
-                                    <i class="fas fa-print"></i>
+
+                                <a href="{% url 'print_logistics_claim' claim.id %}" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm fw-bold" title="พิมพ์ใบเบิก (A4)">
+                                    <i class="fas fa-print me-1"></i> พิมพ์
                                 </a>
                             </div>
                         </td>
                     </tr>
 
                     {% if claim.status == 'PENDING' %}
-                        {% if request.user.is_superuser or 'บัญชี' in request.user.employee.department.name|default:'' or 'Account' in request.user.employee.department.name|default:'' %}
+                        {% if request.user.is_superuser or "Accounting_Team" in ugroups or "บัญชี" in dept_name or "Account" in dept_name %}
                         <div class="modal fade" id="payClaimModal{{ claim.id }}" tabindex="-1">
                             <div class="modal-dialog modal-dialog-centered">
                                 <div class="modal-content border-0 rounded-4 shadow-lg text-start">
                                     <div class="modal-header bg-success text-white border-0">
-                                        <h5 class="modal-title fw-bold"><i class="fas fa-wallet me-2"></i>ยืนยันทำจ่ายค่าขนส่ง</h5>
+                                        <h5 class="modal-title fw-bold"><i class="fas fa-wallet me-2"></i>ยืนยันทำจ่ายค่าขนส่ง ({{ claim.code }})</h5>
                                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                                     </div>
                                     <form method="POST" action="{% url 'pay_logistics_claim' claim.id %}">
                                         {% csrf_token %}
                                         <div class="modal-body p-4">
-                                            <div class="alert alert-success py-3 mb-3 text-center border-success">
-                                                <h6 class="mb-1 text-success">ยอดที่ต้องชำระ</h6>
+                                            <div class="p-3 bg-success bg-opacity-10 border border-success rounded-3 mb-3 text-center">
+                                                <h6 class="mb-1 text-success fw-bold">ยอดที่ต้องชำระ</h6>
                                                 <h3 class="fw-bold text-dark mb-0">฿{{ claim.total_amount|floatformat:2|intcomma }}</h3>
                                             </div>
                                             <p class="text-muted small text-center mb-0">
@@ -139,7 +159,7 @@
                         </div>
                         {% endif %}
                     {% endif %}
-                    
+
                     {% empty %}
                     <tr>
                         <td colspan="7" class="text-center py-5 text-muted">
@@ -151,28 +171,33 @@
                 </tbody>
             </table>
         </div>
-        
+
         {% if page_obj.has_other_pages %}
         <div class="card-footer bg-white border-0 py-3">
             <ul class="pagination justify-content-center mb-0">
                 {% if page_obj.has_previous %}
-                <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}">&laquo; ก่อนหน้า</a></li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}{% if q_transporter %}&q_transporter={{ q_transporter }}{% endif %}{% if q_job %}&q_job={{ q_job }}{% endif %}{% if q_customer %}&q_customer={{ q_customer }}{% endif %}">&laquo; ก่อนหน้า</a>
+                </li>
                 {% endif %}
                 <li class="page-item active"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
                 {% if page_obj.has_next %}
-                <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}">ถัดไป &raquo;</a></li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}{% if q_transporter %}&q_transporter={{ q_transporter }}{% endif %}{% if q_job %}&q_job={{ q_job }}{% endif %}{% if q_customer %}&q_customer={{ q_customer }}{% endif %}">ถัดไป &raquo;</a>
+                </li>
                 {% endif %}
             </ul>
         </div>
         {% endif %}
     </div>
+    {% endwith %}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        flatpickr(".datepicker", { 
-            dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", allowInput: true 
+        flatpickr(".datepicker", {
+            dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", allowInput: true
         });
     });
 </script>

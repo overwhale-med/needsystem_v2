@@ -3,47 +3,42 @@
 
 {% block content %}
 <style>
-    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนสำหรับระดับปฏิบัติการ (แต่เปิดให้ผู้บริหาร) */
-    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all.0.name %}
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     .navbar-nav { display: none !important; }
     {% endif %}
 
     .hover-scale { transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; }
     .hover-scale:hover { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0,0,0,0.1) !important; }
 
-    /* สไตล์ตาราง Modern เดิมของคุณปอนด์ */
     .modern-table { border-collapse: separate; border-spacing: 0 12px; }
     .modern-table thead th { border: none; padding-bottom: 0; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px; color: #495057; font-weight: 700; }
     .modern-table tbody tr { background-color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.03); border-radius: 12px; transition: transform 0.2s ease, box-shadow 0.2s ease; }
     .modern-table tbody tr:hover { transform: translateY(-3px); box-shadow: 0 6px 15px rgba(0,0,0,0.08); }
-    .modern-table td { padding: 1.2rem 1rem; vertical-align: top; border: none; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
-    
+    .modern-table td { padding: 1.2rem 1rem; vertical-align: top; border: none; }
     .modern-table td:first-child { border-top-left-radius: 12px; border-bottom-left-radius: 12px; border-left: 4px solid #198754; padding-left: 1.5rem !important; }
-    .modern-table td:last-child { border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-right: 1px solid transparent; }
-    
+    .modern-table td:last-child { border-top-right-radius: 12px; border-bottom-right-radius: 12px; }
     .table-history td:first-child { border-left: 4px solid #6c757d !important; }
-
     .info-label { font-size: 0.75rem; color: #6c757d; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; display: block; font-weight: 600; }
 </style>
 
 <div class="container-fluid py-4 px-4">
-    <!-- 🌟 Header Section -->
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
-            <h2 class="fw-bold mb-1 text-dark"><i class="fas fa-search-location text-success me-2"></i>ศูนย์ควบคุมคลังสินค้า (Inventory Supervisor)</h2>
-            <p class="text-secondary small mb-0">ตรวจสอบภาพรวมการจ่ายวัตถุดิบ (GI) เข้าไลน์ผลิต และประวัติย้อนหลัง</p>
+            <h2 class="fw-bold mb-1 text-dark"><i class="fas fa-boxes text-success me-2"></i>ศูนย์ควบคุมการเบิกจ่ายวัตถุดิบ (Inventory GI Board)</h2>
+            <p class="text-secondary small mb-0">ตรวจสอบความพร้อมวัตถุดิบ ตัดสต็อก (GI) เข้าไลน์ผลิต และดูประวัติการจ่ายของย้อนหลัง</p>
         </div>
-        
-        {% if is_manager %}
-        <div>
-            <a href="{% url 'control_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 shadow-sm fw-bold bg-white">
-                <i class="fas fa-arrow-left me-1"></i> กลับหน้าหอคอยควบคุม
+
+        <div class="d-flex gap-2 flex-wrap">
+            {% if can_return_control or is_manager %}
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 shadow-sm fw-bold">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
             </a>
+            {% endif %}
         </div>
-        {% endif %}
     </div>
 
-    <!-- 🌟 KPI Cards -->
+    <!-- KPI Cards -->
     <div class="row g-3 mb-4">
         <div class="col-lg-4 col-md-6">
             <div class="card border-0 shadow-sm h-100 rounded-4 bg-white hover-scale" style="border-bottom: 4px solid #198754 !important;">
@@ -86,25 +81,22 @@
         </div>
     </div>
 
-    <!-- 🌟 ระบบสลับแท็บ -->
     <ul class="nav nav-pills mb-3 gap-2" id="inventoryTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active rounded-pill px-4 fw-bold shadow-sm" id="pending-tab" data-bs-toggle="pill" data-bs-target="#pending" type="button" role="tab" style="background-color: #198754; color: white; border-color: #198754;">
+            <button class="nav-link active rounded-pill px-4 fw-bold shadow-sm" id="pending-tab" data-bs-toggle="pill" data-bs-target="#pending" type="button" role="tab">
                 <i class="fas fa-hourglass-half me-1"></i> รอเบิกวัตถุดิบ ({{ kpi_waiting_inventory }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill px-4 fw-bold shadow-sm bg-white text-secondary border" id="history-tab" data-bs-toggle="pill" data-bs-target="#history" type="button" role="tab" onclick="this.style.backgroundColor='#6c757d'; this.style.color='white'; document.getElementById('pending-tab').style.backgroundColor='#f8f9fa'; document.getElementById('pending-tab').style.color='#6c757d';">
+            <button class="nav-link rounded-pill px-4 fw-bold shadow-sm bg-white text-secondary border" id="history-tab" data-bs-toggle="pill" data-bs-target="#history" type="button" role="tab">
                 <i class="fas fa-history me-1"></i> ประวัติเบิกย้อนหลัง
             </button>
         </li>
     </ul>
 
     <div class="tab-content" id="inventoryTabsContent">
-        
-        <!-- 🌟 แท็บที่ 1: งานรอเบิก (ให้หัวหน้าช่วยลูกน้องกดได้) -->
         <div class="tab-pane fade show active" id="pending" role="tabpanel">
-            <div class="table-responsive px-1 pb-3" style="overflow-x: auto; overflow-y: visible;">
+            <div class="table-responsive px-1 pb-3">
                 <table class="table modern-table mb-0 w-100">
                     <thead>
                         <tr>
@@ -150,14 +142,12 @@
                             </td>
                             <td class="align-middle">
                                 <span class="badge bg-warning text-dark rounded-pill px-3 py-2 shadow-sm mb-3"><i class="fas fa-hourglass-half me-1"></i> รวบรวมวัตถุดิบ</span>
-                                
                                 <div class="text-start bg-light p-2 rounded-3 border mt-1">
                                     {% if order.quotation_ref and order.quotation_ref.note and order.quotation_ref.note != "-ไม่มี-" %}
                                     <div class="small text-danger mb-2" style="font-size: 0.75rem;">
                                         <i class="fas fa-bullhorn me-1"></i> <strong>จากเซลส์:</strong> {{ order.quotation_ref.note|truncatechars:50 }}
                                     </div>
                                     {% endif %}
-
                                     <span class="info-label text-dark mb-1"><i class="fas fa-edit me-1"></i> หมายเหตุจัดของ (แสดงในใบ BOM)</span>
                                     <form action="{% url 'update_production_board' order.id %}" method="POST" class="d-flex align-items-center gap-2">
                                         {% csrf_token %}
@@ -185,15 +175,14 @@
                                         </div>
                                     </div>
                                 {% else %}
-                                    <!-- หัวหน้าสามารถช่วยลูกน้องกดเบิกได้ยามฉุกเฉิน -->
                                     <form action="{% url 'materials_ready' order.id %}" method="POST" class="d-inline">
                                         {% csrf_token %}
-                                        <button type="submit" class="btn btn-success shadow-sm rounded-pill fw-bold px-4 py-3 w-100" onclick="return confirm('⚠️ ตรวจสอบของลงตะกร้าครบแล้วใช่หรือไม่?\n\nระบบจะทำการ ตัดสต็อกวัตถุดิบ (GI) ออกจากคลังทันที');">
+                                        <button type="submit" class="btn btn-success shadow-sm rounded-pill fw-bold px-4 py-3 w-100" onclick="return confirm('⚠️ ตรวจสอบของครบแล้วใช่หรือไม่?\n\nระบบจะตัดสต็อกวัตถุดิบ (GI) ออกจากคลังทันที');">
                                             <i class="fas fa-box-open me-1"></i> วัตถุดิบพร้อมผลิต<br><small>(ตัดสต็อก)</small>
                                         </button>
                                     </form>
                                 {% endif %}
-                                <a href="{% url 'print_bom' order.id %}" target="_blank" class="btn btn-outline-secondary shadow-sm rounded-pill w-100 mt-2 fw-bold" title="พิมพ์รายการจัดของ (BOM)">
+                                <a href="{% url 'print_bom' order.id %}" target="_blank" class="btn btn-outline-secondary shadow-sm rounded-pill w-100 mt-2 fw-bold">
                                     <i class="fas fa-print me-1"></i> พิมพ์ใบจัดของ
                                 </a>
                             </td>
@@ -206,9 +195,8 @@
             </div>
         </div>
 
-        <!-- 🌟 แท็บที่ 2: ประวัติเบิกย้อนหลัง (History) -->
         <div class="tab-pane fade" id="history" role="tabpanel">
-            <div class="table-responsive px-1 pb-3" style="overflow-x: auto; overflow-y: visible;">
+            <div class="table-responsive px-1 pb-3">
                 <table class="table modern-table mb-0 w-100">
                     <thead>
                         <tr>
@@ -223,7 +211,7 @@
                             <td>
                                 <span class="info-label">วันที่ตัดสต็อก</span>
                                 <div class="fw-bold text-dark mb-2"><i class="far fa-clock text-secondary me-1"></i> {{ doc.created_at|date:"d/m/Y H:i" }}</div>
-                                <span class="info-label">พนักงานคลังสินค้า</span>
+                                <span class="info-label">ผู้ทำรายการ</span>
                                 <div class="small text-dark fw-bold"><i class="fas fa-user-check text-secondary me-1"></i> {{ doc.created_by.first_name|default:"ระบบอัตโนมัติ" }}</div>
                             </td>
                             <td>
@@ -251,7 +239,6 @@
                 </table>
             </div>
         </div>
-
     </div>
 </div>
 {% endblock %}
