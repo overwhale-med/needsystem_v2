@@ -8,9 +8,12 @@
 <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/daterangepicker/daterangepicker.css" />
 
 <style>
-    body { background-color: #f4f7fa; font-family: 'Sarabun', sans-serif; }
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
 
-    /* 🌟 สไตล์แถบค้นหาแบบแคปซูล (Pill-shaped Search Bar) 🌟 */
+    body { background-color: #f4f7fa; font-family: 'Sarabun', sans-serif; }
     .search-pill-container {
         display: flex; align-items: center; background-color: #f8f9fa; border: 1px solid #ced4da;
         border-radius: 50px; padding: 4px 8px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
@@ -30,31 +33,35 @@
 </style>
 
 <div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-list text-primary me-2"></i>รายการใบสั่งซื้อทั้งหมด (All POs)</h4>
-            <p class="text-muted small mb-0">ดูประวัติใบสั่งซื้อทั้งหมดในระบบและสถานะการชำระเงิน</p>
+            <h3 class="fw-bold mb-1 text-dark"><i class="fas fa-file-invoice-dollar text-primary me-2"></i>รายการใบสั่งซื้อทั้งหมด (Purchase Orders)</h3>
+            <p class="text-muted small mb-0">จัดการใบสั่งซื้อ ตรวจสอบอนุมัติ พิมพ์เอกสาร PO/RFQ และติดตามสถานะรับของเข้าคลัง</p>
         </div>
 
-        <div class="d-flex gap-2">
-            {% if user.is_superuser or user.groups.all.0.name == 'Purchasing' or user.groups.all.0.name == 'Executive' %}
+        <div class="d-flex gap-2 flex-wrap">
+            {% if can_create %}
                 <a href="{% url 'po_create' %}" class="btn btn-primary rounded-pill px-4 shadow-sm fw-bold">
                     <i class="fas fa-plus-circle me-1"></i> สร้าง PO ใหม่
                 </a>
+                <a href="{% url 'ppo_list' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                    <i class="fas fa-folder-open me-1 text-warning"></i> รายการ PPO
+                </a>
             {% endif %}
 
-            {% if 'บัญชี' in user.employee.department.name|default:'' or 'Account' in user.employee.department.name|default:'' or user.groups.all.0.name == 'Accounting' %}
-                <a href="{% url 'accounting_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold">
-                    <i class="fas fa-arrow-left me-2"></i> กลับหน้าบัญชี
+            {% if "Accounting_Team" in ugroups or "บัญชี" in dept_name or "Account" in dept_name %}
+                <a href="{% url 'accounting_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับแดชบอร์ดบัญชี
                 </a>
-            {% elif user.is_superuser or user.groups.all.0.name == 'Purchasing' or user.groups.all.0.name == 'Executive' %}
-                <a href="{% url 'purchasing_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold">
-                     <i class="fas fa-arrow-left me-2"></i> กลับหน้าจัดซื้อ
+            {% elif "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name %}
+                <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
                 </a>
             {% else %}
-                 <a href="/" class="btn btn-outline-secondary rounded-pill px-4 fw-bold text-uppercase">
-                    <i class="fas fa-arrow-left me-2"></i> DASHBOARD
-                 </a>
+                <a href="/manufacturing/purchasing/dashboard/" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับกระดานจัดซื้อ
+                </a>
             {% endif %}
         </div>
     </div>
@@ -62,59 +69,54 @@
     <div class="card shadow-sm border-0 rounded-4 mb-4">
         <div class="card-body p-3">
             <form method="GET" class="row g-2 align-items-center">
-
                 <div class="col-md-3">
                     <div class="input-group bg-light rounded-pill overflow-hidden border">
                         <span class="input-group-text bg-transparent border-0 ps-3 text-muted"><i class="fas fa-search"></i></span>
-                        <input type="text" name="q" class="form-control bg-transparent border-0 shadow-none" style="font-size: 0.85rem;" placeholder="เลขที่ PO, ชื่อร้าน..." value="{{ search_query|default:'' }}">
+                        <input type="text" name="q" class="form-control bg-transparent border-0 shadow-none" style="font-size: 0.85rem;" placeholder="เลขที่ PO, เลข PPO, ชื่อร้านค้า..." value="{{ search_query|default:'' }}">
                     </div>
                 </div>
 
                 <div class="col-md-2">
                     <div class="input-group bg-light rounded-pill overflow-hidden border">
                         <span class="input-group-text bg-transparent border-0 ps-3 text-muted"><i class="fas fa-money-bill-wave"></i></span>
-                        <select name="payment_status" class="form-select bg-transparent border-0 shadow-none" style="font-size: 0.85rem; cursor: pointer;">
+                        <select name="payment_status" class="form-select bg-transparent border-0 shadow-none" style="font-size: 0.85rem;">
                             <option value="" {% if not payment_filter %}selected{% endif %}>การชำระเงินทั้งหมด</option>
                             <option value="PENDING" {% if payment_filter == 'PENDING' %}selected{% endif %}>รอชำระ</option>
                             <option value="DEPOSIT" {% if payment_filter == 'DEPOSIT' %}selected{% endif %}>มัดจำแล้ว</option>
                             <option value="PAID" {% if payment_filter == 'PAID' %}selected{% endif %}>จ่ายครบ</option>
-                         </select>
+                        </select>
                     </div>
                 </div>
 
                 <div class="col-md-2">
                     <div class="input-group bg-light rounded-pill overflow-hidden border">
-                         <span class="input-group-text bg-transparent border-0 ps-3 text-muted"><i class="fas fa-file-signature"></i></span>
-                        <select name="status" class="form-select bg-transparent border-0 shadow-none" style="font-size: 0.85rem; cursor: pointer;">
+                        <span class="input-group-text bg-transparent border-0 ps-3 text-muted"><i class="fas fa-file-signature"></i></span>
+                        <select name="status" class="form-select bg-transparent border-0 shadow-none" style="font-size: 0.85rem;">
                             <option value="" {% if not status_filter %}selected{% endif %}>สถานะเอกสารทั้งหมด</option>
-                             <option value="DRAFT" {% if status_filter == 'DRAFT' %}selected{% endif %}>ร่าง / รออนุมัติ</option>
+                            <option value="DRAFT" {% if status_filter == 'DRAFT' %}selected{% endif %}>ร่าง / รออนุมัติ</option>
                             <option value="APPROVED" {% if status_filter == 'APPROVED' %}selected{% endif %}>อนุมัติแล้ว</option>
                             <option value="CANCELLED" {% if status_filter == 'CANCELLED' %}selected{% endif %}>ยกเลิก</option>
                         </select>
                     </div>
-                 </div>
+                </div>
 
                 <div class="col-md-4">
                     <div class="search-pill-container">
                         <i class="far fa-calendar-alt search-pill-icon"></i>
                         <input type="text" id="reportrange" class="search-pill-input" placeholder="เลือกช่วงวันที่..." readonly>
-                        <button type="submit" class="search-pill-btn" title="ค้นหา">
-                            <i class="fas fa-search"></i>
-                        </button>
+                        <button type="submit" class="search-pill-btn" title="ค้นหา"><i class="fas fa-search"></i></button>
                     </div>
-
                     <input type="text" name="start_date" id="start_date" class="hidden-date" value="{{ start_date|default:'' }}">
                     <input type="text" name="end_date" id="end_date" class="hidden-date" value="{{ end_date|default:'' }}">
                 </div>
 
                 <div class="col-md-1 d-flex justify-content-end align-items-center">
-                    {% if search_query or start_date or status_filter or payment_filter %}
+                    {% if search_query or status_filter or payment_filter %}
                         <a href="{% url 'po_list' %}" class="btn btn-outline-danger rounded-circle d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;" title="ล้างค่าทั้งหมด">
                             <i class="fas fa-redo-alt"></i>
                         </a>
                     {% endif %}
                 </div>
-
             </form>
         </div>
     </div>
@@ -126,12 +128,11 @@
                     <tr>
                         <th class="ps-4 py-3 fw-bold">เลขที่ PO / วันที่</th>
                         <th class="py-3 fw-bold">ร้านค้า (Supplier)</th>
-                        <th class="py-3 fw-bold text-end">ยอดรวม</th>
+                        <th class="py-3 fw-bold text-end">ยอดรวม (บาท)</th>
                         <th class="py-3 fw-bold text-center">สถานะเอกสาร</th>
                         <th class="py-3 fw-bold text-center">การชำระเงิน</th>
-                        <th class="py-3 fw-bold text-center">การจัดส่ง</th>
-                        <th class="py-3 fw-bold text-center">รับเข้าคลัง</th>
-                        <th class="pe-4 py-3 fw-bold text-center" style="width: 180px;">จัดการ</th>
+                        <th class="py-3 fw-bold text-center">รับเข้าคลัง (GR)</th>
+                        <th class="pe-4 py-3 fw-bold text-center" style="width: 230px;">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -139,138 +140,115 @@
                     <tr>
                         <td class="ps-4">
                             <div class="fw-bold text-dark font-monospace">{{ po.code }}</div>
-                             <div class="text-muted small"><i class="far fa-calendar-alt me-1"></i> {{ po.date|date:"d/m/Y" }}</div>
+                            <div class="text-muted small">
+                                <i class="far fa-calendar-alt me-1"></i>{{ po.date|date:"d/m/Y" }}
+                                {% if po.ppo_ref %}<span class="badge bg-light text-dark border ms-1">{{ po.ppo_ref }}</span>{% endif %}
+                            </div>
                         </td>
                         <td>
-                             <div class="fw-bold text-dark text-truncate" style="max-width: 200px;">{{ po.supplier.name|default:"-" }}</div>
+                            <div class="fw-bold text-dark text-truncate" style="max-width: 220px;">{{ po.supplier.name|default:"-" }}</div>
                         </td>
-                        <td class="text-end fw-bold text-primary">{{ po.total_amount|intcomma }}</td>
+                        <td class="text-end fw-bold text-primary">฿{{ po.total_amount|floatformat:2|intcomma }}</td>
 
                         <td class="text-center">
-                               {% if po.status == 'DRAFT' %}
-                                <span class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill px-3">ร่าง / รออนุมัติ</span>
-                             {% elif po.status == 'APPROVED' %}
-                                <span class="badge bg-success bg-opacity-10 text-success border rounded-pill px-3">อนุมัติแล้ว</span>
+                            {% if po.status == 'DRAFT' %}
+                                <span class="badge bg-warning text-dark rounded-pill px-3">รออนุมัติ</span>
+                            {% elif po.status == 'APPROVED' %}
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">อนุมัติแล้ว</span>
                             {% else %}
-                                <span class="badge bg-danger bg-opacity-10 text-danger border rounded-pill px-3">ยกเลิก</span>
+                                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill px-3">ยกเลิก</span>
                             {% endif %}
                         </td>
 
                         <td class="text-center">
-                               {% if po.payment_status == 'PAID' %}
+                            {% if po.payment_status == 'PAID' %}
                                 <span class="badge bg-success rounded-pill px-3"><i class="fas fa-check me-1"></i> จ่ายครบ</span>
                             {% elif po.payment_status == 'DEPOSIT' %}
-                                  <span class="badge bg-info text-dark rounded-pill px-3">มัดจำแล้ว</span>
+                                <span class="badge bg-info text-dark rounded-pill px-3">มัดจำแล้ว</span>
                             {% else %}
-                                 <span class="badge bg-warning text-dark rounded-pill px-3">รอชำระ</span>
-                             {% endif %}
-                        </td>
-                        <td class="text-center">
-                               {% if po.delivery_status == 'SHIPPED' %}
-                                <span class="badge bg-success rounded-pill px-3"><i class="fas fa-truck me-1"></i> ส่งแล้ว</span>
-                            {% else %}
-                                 <span class="badge bg-warning text-dark rounded-pill px-3">รอจัดส่ง</span>
+                                <span class="badge bg-light text-secondary border rounded-pill px-3">รอชำระ</span>
                             {% endif %}
                         </td>
+
                         <td class="text-center">
-                             {% if po.receipt_status == 'COMPLETED' %}
-                                <span class="badge bg-success rounded-pill px-3"><i class="fas fa-box-open me-1"></i> รับครบ</span>
-                              {% elif po.receipt_status == 'PARTIAL' %}
+                            {% if po.receipt_status == 'COMPLETED' %}
+                                <span class="badge bg-success rounded-pill px-3"><i class="fas fa-box-open me-1"></i> รับครบแล้ว</span>
+                            {% elif po.receipt_status == 'PARTIAL' %}
                                 <span class="badge bg-info text-dark rounded-pill px-3">รับบางส่วน</span>
                             {% else %}
-                                  <span class="badge bg-warning text-dark rounded-pill px-3">รอรับของ</span>
+                                <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-3">รอรับของ</span>
                             {% endif %}
                         </td>
 
                         <td class="pe-4 text-center">
-                              <div class="d-flex justify-content-center align-items-center gap-2">
-
-                                {% if user.is_superuser or user.groups.all.0.name == 'Purchasing' or user.groups.all.0.name == 'Executive' %}
-                                    <!-- 🌟 [FIXED] เปลี่ยนสไตล์ปุ่มตรวจสอบ/อนุมัติ ให้เป็นแคปซูลสีฟ้า (btn-info) 🌟 -->
+                            <div class="d-flex justify-content-center align-items-center gap-1 flex-wrap">
+                                {% if can_create %}
                                     {% if po.status == 'DRAFT' %}
-                                        <a href="{% url 'po_edit' po.id %}" class="btn btn-info text-white rounded-pill shadow-sm fw-bold px-3 py-1 text-nowrap" style="font-size: 0.75rem;" title="ตรวจสอบและอนุมัติ">
-                                            <i class="fas fa-edit me-1"></i> ตรวจสอบ/อนุมัติ
+                                        <a href="{% url 'po_edit' po.id %}" class="btn btn-info text-white rounded-pill shadow-sm fw-bold px-3 py-1" style="font-size: 0.75rem;">
+                                            <i class="fas fa-edit me-1"></i> {% if is_approver %}ตรวจ/อนุมัติ{% else %}แก้ไข{% endif %}
                                         </a>
-                                        <!-- 🌟 [NEW] ปุ่มพิมพ์ใบขอราคา (ไม่มีราคา) -->
-                                        <a href="{% url 'po_print_rfq' po.id %}" target="_blank" class="btn btn-outline-secondary rounded-pill shadow-sm fw-bold px-3 py-1 text-nowrap ms-1" style="font-size: 0.75rem;" title="พิมพ์ใบขอราคาให้ร้านค้า">
-                                            <i class="fas fa-print me-1"></i> พิมพ์ขอราคา
+                                        {% if is_approver %}
+                                        <a href="{% url 'po_approve' po.id %}" class="btn btn-success rounded-pill shadow-sm fw-bold px-3 py-1" style="font-size: 0.75rem;" onclick="return confirm('ยืนยันอนุมัติใบสั่งซื้อ {{ po.code }} ใช่หรือไม่?');">
+                                            <i class="fas fa-check me-1"></i> อนุมัติ
+                                        </a>
+                                        {% endif %}
+                                        <a href="{% url 'po_print_rfq' po.id %}" target="_blank" class="btn btn-outline-secondary rounded-pill shadow-sm fw-bold px-2 py-1" style="font-size: 0.75rem;" title="พิมพ์ใบขอราคา">
+                                            <i class="fas fa-print"></i> RFQ
                                         </a>
                                     {% else %}
-                                        <a href="{% url 'po_edit' po.id %}" class="btn btn-sm btn-outline-primary shadow-sm" title="ดูรายละเอียด">
-                                            <i class="fas fa-search"></i>
+                                        <a href="{% url 'po_edit' po.id %}" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" style="font-size: 0.75rem;">
+                                            ดูข้อมูล
                                         </a>
                                     {% endif %}
                                 {% endif %}
 
                                 {% if po.status == 'APPROVED' %}
-                                    {% if user.is_superuser or user.groups.all.0.name == 'Accounting' or user.groups.all.0.name == 'Executive' %}
-                                        <a href="{% url 'po_payment' po.id %}" class="btn btn-sm btn-outline-success shadow-sm" title="บันทึกชำระเงิน">
-                                            <i class="fas fa-money-bill-wave"></i>
-                                        </a>
-                                    {% endif %}
+                                    <a href="{% url 'po_print' po.id %}" target="_blank" class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-bold" style="font-size: 0.75rem;" title="พิมพ์ใบสั่งซื้อ">
+                                        <i class="fas fa-print me-1"></i> พิมพ์ PO
+                                    </a>
                                 {% endif %}
-
-                                {% if po.status == 'APPROVED' %}
-                                <a href="{% url 'po_print' po.id %}" target="_blank" class="btn btn-sm btn-outline-secondary shadow-sm" title="พิมพ์ใบสั่งซื้อ">
-                                    <i class="fas fa-print"></i>
-                                 </a>
-                                 {% endif %}
                             </div>
                         </td>
                     </tr>
-                     {% empty %}
-                    <tr><td colspan="8" class="text-center py-5 text-muted"><i class="fas fa-search fa-3x mb-3 opacity-25"></i><br>ไม่พบรายการใบสั่งซื้อที่ค้นหา</td></tr>
+                    {% empty %}
+                    <tr><td colspan="7" class="text-center py-5 text-muted"><i class="fas fa-search fa-3x mb-3 opacity-25"></i><br>ไม่พบรายการใบสั่งซื้อในช่วงเวลาที่ค้นหา</td></tr>
                     {% endfor %}
                 </tbody>
-              </table>
+            </table>
         </div>
     </div>
+    {% endwith %}
 </div>
 
 <script type="text/javascript">
 $(function() {
     var start = moment("{{ start_date|default:'' }}", "YYYY-MM-DD");
     var end = moment("{{ end_date|default:'' }}", "YYYY-MM-DD");
-
     function cb(start, end) {
-        if(start && end) {
+        if (start && end && start.isValid() && end.isValid()) {
             $('#reportrange').val(start.format('DD/MM/YYYY') + ' - ' + end.format('DD/MM/YYYY'));
             $('#start_date').val(start.format('YYYY-MM-DD'));
             $('#end_date').val(end.format('YYYY-MM-DD'));
         }
     }
-
     $('#reportrange').daterangepicker({
-        startDate: start,
-        endDate: end,
+        startDate: start, endDate: end,
         ranges: {
-           'วันนี้': [moment(), moment()],
-           'เมื่อวาน': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
-           'ช่วง 7 วันก่อนหน้า': [moment().subtract(6, 'days'), moment()],
-           'ช่วง 30 วันก่อนหน้า': [moment().subtract(29, 'days'), moment()],
-           'เดือนนี้': [moment().startOf('month'), moment().endOf('month')],
-           '1 เดือนก่อนหน้า': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')]
+            'วันนี้': [moment(), moment()],
+            'เมื่อวาน': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+            'ช่วง 7 วันก่อนหน้า': [moment().subtract(6, 'days'), moment()],
+            'ช่วง 30 วันก่อนหน้า': [moment().subtract(29, 'days'), moment()],
+            'เดือนนี้': [moment().startOf('month'), moment().endOf('month')],
+            '1 เดือนก่อนหน้า': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')]
         },
         locale: {
-            format: 'DD/MM/YYYY',
-            separator: ' - ',
-            applyLabel: 'ตกลง',
-            cancelLabel: 'ยกเลิก',
-            fromLabel: 'จาก',
-            toLabel: 'ถึง',
-            customRangeLabel: 'กำหนดเอง',
-            weekLabel: 'ส',
-            daysOfWeek: ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'],
+            format: 'DD/MM/YYYY', separator: ' - ', applyLabel: 'ตกลง', cancelLabel: 'ยกเลิก',
+            customRangeLabel: 'กำหนดเอง', daysOfWeek: ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'],
             monthNames: ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'],
             firstDay: 1
         }
     }, cb);
-
-    $('#reportrange').on('apply.daterangepicker', function(ev, picker) {
-        cb(picker.startDate, picker.endDate);
-    });
-
-    // บังคับใส่ค่าลงไปตอนโหลดหน้าเว็บเสมอ!
+    $('#reportrange').on('apply.daterangepicker', function(ev, picker) { cb(picker.startDate, picker.endDate); });
     cb(start, end);
 });
 </script>

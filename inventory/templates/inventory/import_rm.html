@@ -1,19 +1,137 @@
 {% extends 'core/base.html' %}
+
 {% block content %}
-<div class="container py-5">
-    <div class="card shadow-sm border-0 rounded-4">
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
+<div class="container py-4" style="max-width: 900px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-1">
+                <i class="fas fa-file-excel text-success me-2"></i>นำเข้าข้อมูลวัตถุดิบจำนวนมาก (Import RM Excel)
+            </h3>
+            <p class="text-muted small mb-0">เฉพาะฝ่ายวางแผนและควบคุมการผลิต: เพิ่มหรืออัปเดตรายการวัตถุดิบ (RM) หมวดหมู่ ร้านค้า และราคาทุนผ่านไฟล์ Excel (.xlsx)</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'product_create' %}" class="btn btn-outline-secondary rounded-pill px-3 fw-bold bg-white shadow-sm">
+                <i class="fas fa-th-large me-1"></i> หน้าเลือกเพิ่มสินค้า
+            </a>
+            <a href="{% url 'product_list' %}?type=RM" class="btn btn-outline-dark rounded-pill px-3 fw-bold bg-white shadow-sm">
+                <i class="fas fa-list me-1"></i> ตารางวัตถุดิบ (RM)
+            </a>
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมการผลิต
+            </a>
+        </div>
+    </div>
+
+    <!-- กล่องอัปโหลดไฟล์ Excel -->
+    <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 bg-white">
+        <div class="card-header bg-success text-white py-3 px-4 border-0">
+            <h6 class="mb-0 fw-bold"><i class="fas fa-cloud-upload-alt me-2"></i>อัปโหลดไฟล์ Excel รายการวัตถุดิบ (.xlsx)</h6>
+        </div>
         <div class="card-body p-4">
-            <h4 class="fw-bold text-primary"><i class="fas fa-file-excel me-2"></i>นำเข้าวัตถุดิบจาก Excel</h4>
-            <hr>
-            <form method="POST" enctype="multipart/form-data">
+            <form method="POST" enctype="multipart/form-data" id="importRmForm">
                 {% csrf_token %}
-                <div class="mb-3">
-                    <input type="file" name="excel_file" class="form-control" accept=".xlsx" required>
+                <div class="mb-4">
+                    <label class="form-label fw-bold text-dark">เลือกไฟล์ Excel ที่เตรียมไว้ <span class="text-danger">*</span></label>
+                    <input type="file" name="excel_file" class="form-control form-control-lg border-success bg-light" accept=".xlsx" required>
+                    <small class="text-muted d-block mt-1">
+                        * หากรหัสวัตถุดิบ (<code>Code</code>) มีอยู่ในระบบแล้ว ระบบจะอัปเดตชื่อ หมวดหมู่ และราคาทุนให้เป็นค่าล่าสุดโดยไม่กระทบยอดสต็อกคงเหลือเดิม
+                    </small>
                 </div>
-                <button type="submit" class="btn btn-success rounded-pill px-4">อัปโหลดข้อมูล</button>
-                <a href="{% url 'product_list' %}?type=RM" class="btn btn-secondary rounded-pill px-4">ย้อนกลับ</a>
+
+                <div class="d-flex justify-content-end gap-2 flex-wrap">
+                    <a href="{% url 'product_create' %}" class="btn btn-light border rounded-pill px-4 fw-bold">ยกเลิก</a>
+                    <button type="submit" id="btnSubmitImport" class="btn btn-success rounded-pill px-5 fw-bold shadow-sm">
+                        <i class="fas fa-file-import me-2"></i> นำเข้าข้อมูลวัตถุดิบ
+                    </button>
+                </div>
             </form>
         </div>
     </div>
+
+    <!-- คู่มือโครงสร้างหัวคอลัมน์ Excel ที่รองรับ -->
+    <div class="card shadow-sm border-0 rounded-4 bg-white">
+        <div class="card-header bg-light py-3 px-4 border-bottom">
+            <h6 class="mb-0 fw-bold text-dark"><i class="fas fa-table text-primary me-2"></i>โครงสร้างชื่อหัวคอลัมน์ในแถวที่ 1 ของไฟล์ Excel (พิมพ์ตัวพิมพ์เล็ก-ใหญ่ให้ตรงกัน)</h6>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle mb-0 small">
+                    <thead class="bg-light text-secondary text-center">
+                        <tr>
+                            <th class="py-2">ชื่อคอลัมน์ (Header)</th>
+                            <th class="py-2">ความหมาย</th>
+                            <th class="py-2">การบังคับกรอก</th>
+                            <th class="py-2">ตัวอย่างข้อมูล</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-danger">Code</td>
+                            <td>รหัสวัตถุดิบ (SKU)</td>
+                            <td class="text-center"><span class="badge bg-danger">จำเป็นต้องมี</span></td>
+                            <td><code>RM-STL-001</code></td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-danger">Name</td>
+                            <td>ชื่อรายการวัตถุดิบ</td>
+                            <td class="text-center"><span class="badge bg-danger">จำเป็นต้องมี</span></td>
+                            <td>เหล็กกล่องกัลวาไนซ์ 3x1.5 นิ้ว หนา 1.5 มม.</td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-primary">Cost_Price</td>
+                            <td>ราคาทุนต่อหน่วย (ตัวเลข)</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้ (ค่าเริ่มต้น 0)</span></td>
+                            <td><code>385.00</code></td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-primary">Min_Level</td>
+                            <td>จุดเตือนสต็อกขั้นต่ำ (Min)</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้ (ค่าเริ่มต้น 0)</span></td>
+                            <td><code>20</code></td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-dark">RM_Category</td>
+                            <td>แผนกวัตถุดิบ (สร้างให้อัตโนมัติถ้ายังไม่มี)</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้</span></td>
+                            <td>งานโครงสร้างเหล็ก</td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-dark">Main_Category</td>
+                            <td>หมวดหมู่หลัก</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้</span></td>
+                            <td>วัสดุก่อสร้าง</td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-dark">Sub_Category</td>
+                            <td>หมวดหมู่ย่อย</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้</span></td>
+                            <td>เหล็กรูปพรรณ</td>
+                        </tr>
+                        <tr>
+                            <td class="ps-3 fw-bold font-monospace text-dark">Supplier</td>
+                            <td>ชื่อร้านค้าประจำ (ผูกหรือสร้างร้านใหม่อัตโนมัติ)</td>
+                            <td class="text-center"><span class="badge bg-secondary">เว้นว่างได้</span></td>
+                            <td>บจก. สยามค้าเหล็กชลบุรี</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
 </div>
+
+<script>
+    document.getElementById('importRmForm').addEventListener('submit', function() {
+        const btn = document.getElementById('btnSubmitImport');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> กำลังประมวลผลและนำเข้าข้อมูล...';
+    });
+</script>
 {% endblock %}

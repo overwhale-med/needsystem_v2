@@ -2,56 +2,66 @@
 {% load humanize %}
 
 {% block content %}
-<div class="container py-5">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
+<div class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h3 class="fw-bold mb-0 text-dark"><i class="fas fa-file-invoice-dollar text-primary me-2"></i>ประวัติสลิปเงินเดือน</h3>
-            <p class="text-muted">รายการเงินเดือนย้อนหลังทั้งหมด</p>
+            <h3 class="fw-bold mb-1 text-dark"><i class="fas fa-file-invoice-dollar text-primary me-2"></i>ประวัติสลิปเงินเดือน (Payslips)</h3>
+            <p class="text-muted small mb-0">รายการสลิปเงินเดือนที่ประกาศจ่ายแล้วทั้งหมดของคุณ</p>
         </div>
-        <a href="{% url 'employee_dashboard' %}" class="btn btn-light border rounded-pill shadow-sm">
-            <i class="fas fa-arrow-left me-2"></i>กลับหน้าหลัก
-        </a>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'employee_dashboard' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-id-badge me-1 text-primary"></i> หน้าระบบพนักงาน
+            </a>
+            <a href="{% url 'dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับกระดานทำงานของฉัน
+            </a>
+        </div>
     </div>
 
-    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
-                <thead class="bg-light">
+                <thead class="bg-light text-secondary small text-uppercase">
                     <tr>
                         <th class="ps-4 py-3">งวดเดือน</th>
-                        <th class="text-end">รายรับรวม</th>
-                        <th class="text-end">รายการหัก</th>
-                        <th class="text-end text-success fw-bold">เงินได้สุทธิ</th>
-                        <th class="text-center">สถานะ</th>
-                        <th></th>
+                        <th class="text-end py-3">รายรับรวม</th>
+                        <th class="text-end py-3">รายการหัก</th>
+                        <th class="text-end py-3 text-success fw-bold">เงินได้สุทธิ (บาท)</th>
+                        <th class="text-center py-3">สถานะ</th>
+                        <th class="text-end pe-4 py-3">สลิป A4</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for slip in payslips %}
                     <tr>
                         <td class="ps-4 py-3">
-                            <span class="fw-bold text-primary">{{ slip.get_month_display }} {{ slip.year }}</span>
-                            <br><small class="text-muted">โอนเมื่อ: {{ slip.payment_date|date:"d M Y"|default:"-" }}</small>
+                            <span class="fw-bold text-primary fs-6">{{ slip.get_month_display }} {{ slip.year }}</span>
+                            <br><small class="text-muted">วันที่จ่าย: {{ slip.payment_date|date:"d/m/Y"|default:"-" }}</small>
                         </td>
-                        <td class="text-end">{{ slip.base_salary|add:slip.ot_pay|add:slip.bonus|intcomma }}</td>
-                        <td class="text-end text-danger">-{{ slip.tax|add:slip.social_security|add:slip.leave_deduction|intcomma }}</td>
-                        <td class="text-end text-success fw-bold h5 mb-0">{{ slip.net_salary|intcomma }}</td>
+                        <td class="text-end fw-bold">{{ slip.base_salary|add:slip.ot_pay|add:slip.bonus|add:slip.other_income|floatformat:2|intcomma }}</td>
+                        <td class="text-end text-danger">-{{ slip.tax|add:slip.social_security|add:slip.leave_deduction|add:slip.other_deduction|floatformat:2|intcomma }}</td>
+                        <td class="text-end text-success fw-bold fs-5">฿{{ slip.net_salary|floatformat:2|intcomma }}</td>
                         <td class="text-center">
-                            <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">จ่ายแล้ว</span>
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">จ่ายแล้ว</span>
                         </td>
                         <td class="text-end pe-4">
-                            <a href="{% url 'payslip_detail' slip.id %}" class="btn btn-sm btn-outline-primary rounded-pill">
-                                <i class="fas fa-search me-1"></i> ดูรายละเอียด
+                            <a href="{% url 'payslip_detail' slip.id %}" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold shadow-sm">
+                                <i class="fas fa-file-alt me-1"></i> เปิดดู / พิมพ์สลิป
                             </a>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center py-5">
-                            <div class="opacity-50">
-                                <i class="fas fa-folder-open fa-3x mb-3 text-secondary"></i>
-                                <p>ยังไม่มีประวัติสลิปเงินเดือนในขณะนี้</p>
-                            </div>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            <i class="fas fa-folder-open fa-3x mb-3 opacity-25"></i>
+                            <p class="fw-bold mb-0">ยังไม่มีประวัติสลิปเงินเดือนที่ประกาศในขณะนี้</p>
                         </td>
                     </tr>
                     {% endfor %}

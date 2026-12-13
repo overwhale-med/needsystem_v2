@@ -41,7 +41,7 @@
 
 <div class="container-fluid py-4 px-4">
 
-    <!-- 🌟 Header & แผงเครื่องมือควบคุมสายการผลิต -->
+    <!-- 🌟 Header & แผงเครื่องมือควบคุมสายการผลิต (ระดับหัวหน้าแผนก Supervisor - ไม่มีปุ่มเพิ่มสินค้า/สูตร BOM) -->
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
             <h2 class="fw-bold text-dark mb-1">
@@ -63,7 +63,7 @@
             <a href="{% url 'ppo_prepare' %}" class="btn btn-quick-warning rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-shopping-cart me-2"></i> สั่งวัตถุดิบ (PPO)
             </a>
-            <a href="{% url 'inventory_board' %}" class="btn btn-quick-danger rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
+            <a href="{% url 'inventory_dashboard' %}" class="btn btn-quick-danger rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-boxes me-2"></i> จ่ายวัตถุดิบ (GI)
             </a>
             <a href="{% url 'logistics_board' %}" class="btn btn-quick-success rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
@@ -168,7 +168,7 @@
                 </div>
                 <div class="card-body pt-0 d-flex flex-column gap-2">
                     <a href="{% url 'blueprint_dashboard' %}" class="btn btn-light border text-start rounded-3 py-2 px-3 d-flex justify-content-between align-items-center fw-bold text-dark">
-                        <span><i class="fas fa-drafting-compass text-primary me-2" style="width:20px;"></i>ศูนย์ตรวจสอบแบบแปลน & BOM</span>
+                        <span><i class="fas fa-drafting-compass text-primary me-2" style="width:20px;"></i>ศูนย์ตรวจสอบแบบแปลน & ถอด BOM</span>
                         <i class="fas fa-chevron-right text-muted small"></i>
                     </a>
                     <a href="{% url 'production_head_board' %}" class="btn btn-light border text-start rounded-3 py-2 px-3 d-flex justify-content-between align-items-center fw-bold text-dark">
@@ -224,7 +224,7 @@
     </ul>
 
     <div class="tab-content">
-        <!-- แท็บ 1: รอจัดคิว / ออกแบบ (สามารถกดจ่ายงานเข้าโรงงานจากหน้านี้ได้ทันที!) -->
+        <!-- แท็บ 1: รอจัดคิว / ออกแบบ -->
         <div class="tab-pane fade show active" id="tab-planning" role="tabpanel">
             <div class="card border-0 shadow-sm rounded-4 bg-white" style="border-top: 4px solid #2563eb !important;">
                 <div class="table-responsive">
@@ -350,7 +350,7 @@
                                 <td class="small">{{ job.branch.name|default:"กองกลาง" }} / {{ job.production_team.name|default:"-" }}</td>
                                 <td class="small text-danger fw-bold">{{ job.delivery_date|date:"d/m/Y"|default:"-" }}</td>
                                 <td class="text-center pe-4">
-                                    <a href="{% url 'inventory_board' %}" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold shadow-sm">
+                                    <a href="{% url 'inventory_dashboard' %}" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold shadow-sm">
                                         <i class="fas fa-boxes me-1"></i> เปิดกระดานจ่ายของ (GI)
                                     </a>
                                 </td>

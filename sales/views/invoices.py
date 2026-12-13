@@ -46,7 +46,7 @@ def pos_home(request):
     if not is_sales_authorized(request.user):
         messages.error(request, "❌ บัญชีของคุณไม่มีสิทธิ์ใช้งานระบบ POS")
         return redirect('dashboard')
-    products = Product.objects.filter(is_active=True, stock_qty__gt=0, product_type='FG')
+    products = Product.objects.filter(is_active=True, stock_qty__gt=0, product_type='FG').exclude(code__contains='-JOB')
     categories = Category.objects.all()
     return render(request, 'sales/pos_home.html', {'products': products, 'categories': categories})
 

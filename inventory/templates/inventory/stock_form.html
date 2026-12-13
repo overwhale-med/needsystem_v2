@@ -2,33 +2,44 @@
 {% load crispy_forms_tags %}
 
 {% block content %}
-<div class="container py-5">
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h4 class="fw-bold text-dark mb-0"><i class="fas {{ btn_icon }} text-{{ btn_color }} me-2"></i>{{ title }}</h4>
+        <a href="{% url 'inventory_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+            <i class="fas fa-arrow-left me-1"></i> กลับศูนย์คลังสินค้า
+        </a>
+    </div>
+
     <div class="row justify-content-center">
-        <div class="col-md-6 col-lg-5">
-            
-            <div class="card border-0 shadow-lg rounded-4 overflow-hidden">
-                <div class="card-header bg-{{ btn_color }} text-white py-3 text-center">
+        <div class="col-md-7 col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                <div class="card-header bg-{{ btn_color }} {% if btn_color == 'warning' %}text-dark{% else %}text-white{% endif %} py-3 text-center">
                     <h5 class="mb-0 fw-bold"><i class="fas {{ btn_icon }} me-2"></i>{{ title }}</h5>
                 </div>
-                
+
                 <div class="card-body p-4">
                     <form method="post" autocomplete="off">
                         {% csrf_token %}
-                        
                         {{ form|crispy }}
 
                         <div class="d-grid gap-2 mt-4">
-                            <button type="submit" class="btn btn-{{ btn_color }} btn-lg fw-bold shadow-sm rounded-pill">
+                            <button type="submit" class="btn btn-{{ btn_color }} {% if btn_color == 'warning' %}text-dark{% endif %} btn-lg fw-bold shadow-sm rounded-pill" onclick="return confirm('ยืนยันบันทึกปรับปรุงสต็อกรายการนี้ใช่หรือไม่?');">
                                 <i class="fas fa-save me-2"></i> บันทึกรายการ
                             </button>
-                            <a href="{% url 'inventory_dashboard' %}" class="btn btn-light btn-sm text-muted rounded-pill mt-2">
-                                ยกเลิก / กลับ
+                            <a href="{% url 'inventory_dashboard' %}" class="btn btn-light border text-dark fw-bold rounded-pill mt-1">
+                                ยกเลิก / กลับศูนย์คลังสินค้า
                             </a>
                         </div>
                     </form>
                 </div>
             </div>
-
         </div>
     </div>
 </div>
@@ -42,7 +53,7 @@
         $('.select2').select2({
             theme: 'bootstrap4',
             width: '100%',
-            placeholder: 'พิมพ์ชื่อสินค้าเพื่อค้นหา...',
+            placeholder: 'พิมพ์รหัสหรือชื่อสินค้าเพื่อค้นหา...',
             allowClear: true
         });
     });

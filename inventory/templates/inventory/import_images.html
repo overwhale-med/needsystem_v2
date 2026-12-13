@@ -1,53 +1,107 @@
 {% extends 'core/base.html' %}
 
 {% block content %}
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-md-8">
-            <div class="card border-0 shadow-lg rounded-4 overflow-hidden">
-                <div class="card-header bg-primary text-white p-4 border-0">
-                    <h4 class="mb-0 fw-bold"><i class="fas fa-file-image me-2"></i> ระบบจับคู่รูปภาพวัตถุดิบอัตโนมัติ (Bulk Image Upload)</h4>
-                </div>
-                <div class="card-body p-5 bg-light">
-                    
-                    <div class="alert alert-info rounded-3 mb-4 border-info">
-                        <h6 class="fw-bold"><i class="fas fa-lightbulb me-1"></i> วิธีการใช้งาน:</h6>
-                        <ol class="mb-0 text-dark small">
-                            <li>สร้างไฟล์ Excel ให้มี 2 คอลัมน์คือ <b>SKU</b> (รหัสวัตถุดิบ) และ <b>Filename</b> (ชื่อไฟล์รูปภาพพร้อมนามสกุล)</li>
-                            <li>ตัวอย่าง: SKU <code>RM-001</code> คู่กับ Filename <code>img(1).jpg</code></li>
-                            <li>ในช่องเลือกรูปภาพ <b>ให้ลากคลุมเลือกรูปภาพทั้งหมด</b> ที่มีชื่อตรงกับใน Excel</li>
-                        </ol>
-                    </div>
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
 
-                    <form method="POST" enctype="multipart/form-data" class="bg-white p-4 rounded-4 shadow-sm border">
-                        {% csrf_token %}
-                        
-                        <div class="mb-4">
-                            <label class="form-label fw-bold text-dark"><i class="fas fa-file-excel text-success me-2"></i> 1. อัปโหลดไฟล์ Excel (.xlsx)</label>
-                            <input type="file" name="excel_file" class="form-control form-control-lg border-success" accept=".xlsx, .xls" required>
-                        </div>
+<div class="container py-4" style="max-width: 900px;">
+    <!-- 🌟 Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-1">
+                <i class="fas fa-images text-info me-2"></i>ระบบจับคู่รูปภาพสินค้า/วัตถุดิบอัตโนมัติ (Bulk Image Upload)
+            </h3>
+            <p class="text-muted small mb-0">เฉพาะฝ่ายวางแผนและควบคุมการผลิต: อัปโหลดและผูกรูปภาพหลายไฟล์เข้ากับรหัสสินค้าหลัก (SKU) พร้อมกันผ่านไฟล์ Excel</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'product_create' %}" class="btn btn-outline-secondary rounded-pill px-3 fw-bold bg-white shadow-sm">
+                <i class="fas fa-th-large me-1"></i> หน้าเลือกเพิ่มสินค้า
+            </a>
+            <a href="{% url 'product_list' %}?type=RM" class="btn btn-outline-dark rounded-pill px-3 fw-bold bg-white shadow-sm">
+                <i class="fas fa-list me-1"></i> ตารางวัตถุดิบ (RM)
+            </a>
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมการผลิต
+            </a>
+        </div>
+    </div>
 
-                        <div class="mb-4">
-                            <label class="form-label fw-bold text-dark"><i class="fas fa-images text-warning me-2"></i> 2. อัปโหลดไฟล์รูปภาพ (เลือกได้หลายรูปพร้อมกัน)</label>
-                            <input type="file" name="image_files" class="form-control form-control-lg border-warning" accept="image/*" multiple required>
-                            <div class="form-text text-muted small mt-2">
-                                * คลิกที่ปุ่ม Browse แล้วกด <kbd>Ctrl + A</kbd> เพื่อเลือกรูปภาพทั้งหมดในโฟลเดอร์ได้เลยค่ะ
-                            </div>
-                        </div>
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+        <div class="card-header bg-primary text-white py-3 px-4 border-0">
+            <h6 class="mb-0 fw-bold"><i class="fas fa-cloud-upload-alt me-2"></i>อัปโหลดไฟล์ Excel จับคู่รหัสสินค้าและไฟล์รูปภาพ</h6>
+        </div>
+        <div class="card-body p-4 p-md-5 bg-light">
 
-                        <hr class="my-4">
-                        
-                        <div class="text-end">
-                            <a href="{% url 'dashboard' %}" class="btn btn-secondary rounded-pill px-4 me-2">ยกเลิก</a>
-                            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" onclick="return confirm('ระบบกำลังจะเริ่มจับคู่รูปภาพ อาจใช้เวลาสักครู่... ยืนยันใช่ไหมคะ?');">
-                                <i class="fas fa-cloud-upload-alt me-2"></i> เริ่มจับคู่และอัปโหลดเข้าฐานข้อมูล
-                            </button>
-                        </div>
-                    </form>
-
-                </div>
+            <div class="p-3 bg-info bg-opacity-10 border border-info rounded-3 mb-4">
+                <h6 class="fw-bold text-dark mb-2"><i class="fas fa-lightbulb text-warning me-1"></i> ขั้นตอนการเตรียมไฟล์ก่อนอัปโหลด:</h6>
+                <ol class="mb-0 text-dark small ps-3" style="line-height: 1.7;">
+                    <li>สร้างไฟล์ Excel (<code>.xlsx</code>) ให้แถวที่ 1 มี 2 คอลัมน์ชื่อ <b><code>SKU</code></b> (รหัสแบบบ้านมาตรฐานหรือรหัสวัตถุดิบ) และ <b><code>Filename</code></b> (ชื่อไฟล์รูปภาพพร้อมนามสกุล)</li>
+                    <li>ตัวอย่างข้อมูล: คอลัมน์ SKU ใส่ <code>RM-001</code> หรือ <code>SD129</code> คู่กับคอลัมน์ Filename ใส่ <code>steel_box_01.jpg</code></li>
+                    <li>ในช่องเลือกรูปภาพด้านล่าง กด <kbd>Ctrl + A</kbd> เพื่อคลุมเลือกรูปภาพทั้งหมดที่มีชื่อตรงกับใน Excel ได้ในครั้งเดียว</li>
+                </ol>
             </div>
+
+            <form method="POST" enctype="multipart/form-data" id="bulkImageForm" class="bg-white p-4 rounded-4 shadow-sm border">
+                {% csrf_token %}
+
+                <div class="mb-4">
+                    <label class="form-label fw-bold text-dark">
+                        <i class="fas fa-file-excel text-success me-2"></i>1. เลือกไฟล์ Excel ตารางจับคู่รหัส (.xlsx) <span class="text-danger">*</span>
+                    </label>
+                    <input type="file" name="excel_file" class="form-control form-control-lg border-success" accept=".xlsx, .xls" required>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label fw-bold text-dark">
+                        <i class="fas fa-images text-warning me-2"></i>2. เลือกไฟล์รูปภาพทั้งหมดที่ต้องการจับคู่ (เลือกได้หลายไฟล์) <span class="text-danger">*</span>
+                    </label>
+                    <input type="file" name="image_files" id="imageFilesInput" class="form-control form-control-lg border-warning" accept="image/*" multiple required>
+                    <div class="form-text text-muted small mt-2" id="selectedCountText">
+                        * รองรับไฟล์ .jpg, .jpeg, .png, .webp (สามารถลากคลุมเลือกหลายสิบรูปพร้อมกันได้)
+                    </div>
+                </div>
+
+                <hr class="my-4">
+
+                <div class="d-flex justify-content-end gap-2 flex-wrap">
+                    <a href="{% url 'product_create' %}" class="btn btn-light border rounded-pill px-4 fw-bold">ยกเลิก</a>
+                    <button type="submit" id="btnUploadImages" class="btn btn-primary rounded-pill px-5 fw-bold shadow-sm">
+                        <i class="fas fa-cloud-upload-alt me-2"></i> เริ่มจับคู่และบันทึกรูปภาพ
+                    </button>
+                </div>
+            </form>
+
         </div>
     </div>
 </div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const imgInput = document.getElementById('imageFilesInput');
+        const countText = document.getElementById('selectedCountText');
+
+        if (imgInput) {
+            imgInput.addEventListener('change', function() {
+                const count = this.files ? this.files.length : 0;
+                if (count > 0) {
+                    countText.innerHTML = `<span class="text-success fw-bold"><i class="fas fa-check-circle me-1"></i>เลือกไฟล์รูปภาพเตรียมอัปโหลดแล้ว ${count} ไฟล์</span>`;
+                }
+            });
+        }
+
+        document.getElementById('bulkImageForm').addEventListener('submit', function(e) {
+            if (!confirm('ยืนยันเริ่มจับคู่และอัปโหลดรูปภาพเข้าสู่ระบบข้อมูลหลักสินค้าใช่หรือไม่?')) {
+                e.preventDefault();
+                return false;
+            }
+            const btn = document.getElementById('btnUploadImages');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> กำลังอัปโหลดและจับคู่รูปภาพ...';
+        });
+    });
+</script>
 {% endblock %}

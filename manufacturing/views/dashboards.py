@@ -485,144 +485,94 @@ def blueprint_dashboard(request):
 
 
 # ==========================================
-# 🌟 กระดานแผนกจัดซื้อ (Purchasing Dashboard)
+# 🌟 กระดานแผนกจัดซื้อ (Purchasing Dashboard — เชื่อมครบวงจร JOB -> PPO -> PO -> GR)
 # ==========================================
 @login_required
 def purchasing_dashboard(request):
-    from purchasing.models import PurchasePreparation
+    from purchasing.models import PurchasePreparation, PurchaseOrder
 
     user_groups = list(request.user.groups.values_list('name', flat=True))
     is_control_viewer = _is_control_or_planner_user(request.user)
     is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = ('Supervisor_Team' in user_groups and 'Purchasing_Team' in user_groups) or is_control_viewer
+    is_supervisor = ('Supervisor_Team' in user_groups and ('Purchasing_Team' in user_groups or 'Purchasing' in user_groups)) or is_control_viewer
 
+    # 🌟 ระบบกู้คืนอัตโนมัติ (Self-Healing):
+    # หากมีใบ PPO ที่เพิ่งกดสร้างจากระบบเดิม (ทำให้ JOB ถูกติ๊ก is_materials_ordered=True ไปก่อนเวลา ทั้งที่ยังไม่มีใบ PO จริง)
+    # ให้ปลดล็อกกลับมาเป็นรอออก PO (PENDING) ทันที เพื่อไม่ให้งานหาย!
+    recent_ppos = PurchasePreparation.objects.prefetch_related('production_orders').order_by('-id')[:30]
+    for ppo_chk in recent_ppos:
+        has_active_po = PurchaseOrder.objects.filter(ppo_ref=ppo_chk.code).exclude(status='CANCELLED').exists()
+        if not has_active_po and ppo_chk.production_orders.filter(status='WAITING_MATERIALS', is_closed=False).exists():
+            ppo_chk.production_orders.filter(status='WAITING_MATERIALS', is_closed=False).update(is_materials_ordered=False)
+            if ppo_chk.status == 'DRAFT':
+                ppo_chk.status = 'PENDING'
+                ppo_chk.save(update_fields=['status'])
+
+    # 1. รายการใบสั่งผลิต (JOB) ที่เพิ่งส่งมาจากฝ่ายแบบแปลน (ยังไม่ได้มัดรวมเข้าใบ PPO)
     available_jobs = ProductionOrder.objects.select_related(
-        'product', 'salesperson', 'quotation_ref', 'branch'
+        'product', 'salesperson', 'quotation_ref', 'branch', 'production_team'
     ).filter(
         status='WAITING_MATERIALS',
         is_materials_ordered=False,
-        ppo_ref__isnull=True,
         is_closed=False
-    ).order_by('code')
-
-    kpi_waiting_jobs = available_jobs.count()
-
-    pending_ppos_qs = PurchasePreparation.objects.select_related('created_by').prefetch_related(
-        'production_orders'
     ).filter(
-        production_orders__is_materials_ordered=False,
-        production_orders__is_closed=False
-    ).distinct().order_by('-created_at')
+        Q(ppo_ref__isnull=True) | Q(ppo_ref='')
+    ).order_by('start_date', 'code')
 
-    kpi_pending_ppo = pending_ppos_qs.count()
+    # 2. รายการใบเตรียมสั่งซื้อ (PPO) ที่มัดรวมแล้ว รอเปิดใบสั่งซื้อ (PO) ให้ร้านค้า
+    pending_ppos_qs = PurchasePreparation.objects.select_related('created_by').prefetch_related(
+        'production_orders__product'
+    ).filter(
+        Q(production_orders__status='WAITING_MATERIALS', production_orders__is_materials_ordered=False, production_orders__is_closed=False) |
+        Q(status='PENDING')
+    ).exclude(status__in=['COMPLETED', 'CANCELLED']).distinct().order_by('-created_at')
+
+    for p in pending_ppos_qs:
+        p.po_count = PurchaseOrder.objects.filter(ppo_ref=p.code).exclude(status='CANCELLED').count()
+
+    # 3. ใบสั่งซื้อ (PO) ที่รออนุมัติ (DRAFT) และที่อนุมัติแล้วรอของเข้าคลัง (GR)
+    draft_pos = PurchaseOrder.objects.select_related('supplier', 'buyer').filter(
+        status='DRAFT'
+    ).order_by('-created_at')
+
+    waiting_gr_pos = PurchaseOrder.objects.select_related('supplier', 'buyer').filter(
+        status='APPROVED',
+        receipt_status__in=['PENDING', 'PARTIAL']
+    ).order_by('expected_date', '-created_at')
+
+    completed_pos_count = PurchaseOrder.objects.filter(
+        status='APPROVED',
+        receipt_status='COMPLETED'
+    ).count()
 
     context = {
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
         'can_return_control': is_control_viewer,
-        'kpi_waiting_jobs': kpi_waiting_jobs,
-        'kpi_pending_ppo': kpi_pending_ppo,
+        'kpi_waiting_jobs': available_jobs.count(),
+        'kpi_pending_ppo': pending_ppos_qs.count(),
+        'kpi_draft_po': draft_pos.count(),
+        'kpi_waiting_gr': waiting_gr_pos.count(),
+        'kpi_completed_po': completed_pos_count,
         'available_jobs': available_jobs,
+        'pending_ppos': pending_ppos_qs,
+        'draft_pos': draft_pos,
+        'waiting_gr_pos': waiting_gr_pos,
     }
 
-    if request.method == 'POST' and not (is_manager or is_supervisor):
-        selected_job_ids = request.POST.getlist('job_ids')
-        if selected_job_ids:
-            ppo = PurchasePreparation.objects.create(created_by=getattr(request.user, 'employee', None))
-            jobs = ProductionOrder.objects.filter(id__in=selected_job_ids)
-            ppo.production_orders.set(jobs)
-            jobs.update(ppo_ref=ppo.code)
-
     if is_manager or is_supervisor:
-        context.update({
-            'pending_ppos': pending_ppos_qs,
-        })
         return render(request, 'dashboards/purchasing/supervisor.html', context)
     else:
         return render(request, 'dashboards/purchasing/staff.html', context)
 
 
 # ==========================================
-# 🌟 กระดานแผนกคลังสินค้า (Inventory Dashboard)
+# 🌟 กระดานแผนกคลังสินค้า (เชื่อมเข้าสู่ Unified Inventory Command Center ที่เดียว)
 # ==========================================
 @login_required
 def inventory_dashboard(request):
-    user_groups = list(request.user.groups.values_list('name', flat=True))
-    is_control_viewer = _is_control_or_planner_user(request.user)
-    is_manager = request.user.is_superuser or 'Manager_Team' in user_groups or 'Executive' in user_groups
-    is_supervisor = ('Supervisor_Team' in user_groups and ('Inventory_Team' in user_groups or 'Inventory' in user_groups)) or is_control_viewer
-
-    orders = ProductionOrder.objects.select_related(
-        'quotation_ref', 'salesperson', 'branch', 'production_team', 'product'
-    ).prefetch_related('materials__raw_material').filter(
-        status='WAITING_INVENTORY', is_closed=False
-    ).order_by('status', '-id')
-
-    virtual_stock = {}
-    shortage_count = 0
-
-    for order in orders:
-        shortage = []
-        for item in order.materials.all():
-            mat_id = item.raw_material.id
-            required_qty = Decimal(str(item.quantity))
-            if mat_id not in virtual_stock:
-                virtual_stock[mat_id] = max(Decimal('0'), item.raw_material.stock_qty or Decimal('0'))
-
-            if virtual_stock[mat_id] < required_qty:
-                missing = required_qty - virtual_stock[mat_id]
-                shortage.append(f"{item.raw_material.name} (ขาดอีก {missing:.2f})")
-                virtual_stock[mat_id] = Decimal('0')
-            else:
-                virtual_stock[mat_id] -= required_qty
-
-        order.has_shortage = len(shortage) > 0
-        order.shortage_list = ", ".join(shortage)
-
-        if order.has_shortage:
-            shortage_count += 1
-
-    kpi_waiting_inventory = orders.count()
-    kpi_shortage_jobs = shortage_count
-
-    context = {
-        'is_manager': is_manager,
-        'is_supervisor': is_supervisor,
-        'can_return_control': is_control_viewer,
-        'orders': orders,
-        'kpi_waiting_inventory': kpi_waiting_inventory,
-        'kpi_shortage_jobs': kpi_shortage_jobs,
-    }
-
-    if is_manager or is_supervisor:
-        from inventory.models import InventoryDoc
-
-        history_docs = InventoryDoc.objects.select_related('created_by').filter(
-            doc_type='GI', reference__startswith='เบิกผลิต'
-        ).order_by('-created_at')[:30]
-
-        job_codes = []
-        for doc in history_docs:
-            if doc.reference and doc.reference.startswith("เบิกผลิต "):
-                job_code = doc.reference.replace("เบิกผลิต ", "").strip()
-                job_codes.append(job_code)
-                doc.extracted_job_code = job_code
-            else:
-                doc.extracted_job_code = None
-
-        jobs_with_qt = ProductionOrder.objects.filter(code__in=job_codes).select_related('quotation_ref')
-        job_to_qt_map = {job.code: (job.quotation_ref.code if job.quotation_ref else "ไม่มีอ้างอิง") for job in jobs_with_qt}
-
-        for doc in history_docs:
-            if doc.extracted_job_code:
-                doc.qt_code = job_to_qt_map.get(doc.extracted_job_code, "ไม่พบข้อมูล")
-            else:
-                doc.qt_code = "-"
-
-        context.update({'history_docs': history_docs})
-        return render(request, 'dashboards/inventory/supervisor.html', context)
-    else:
-        return render(request, 'dashboards/inventory/staff.html', context)
+    from inventory.views import inventory_dashboard as unified_inventory_dashboard
+    return unified_inventory_dashboard(request)
 
 
 # ==========================================

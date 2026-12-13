@@ -3,82 +3,80 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Sum, F
 import datetime
 
-# Import เพื่อนบ้าน
 from sales.models import POSOrder
 from inventory.models import Product
 from purchasing.models import PurchaseOrder
 from accounting.models import Income, Expense
-
-# 🌟 [FIXED] แก้ชื่อ Model เป็น SolarSurveyJob ให้ตรงกับในฐานข้อมูล
 from solar_sales.models import SolarSurveyJob
+
 
 @login_required
 def dashboard(request):
-    # 🌟 [NEW] ระบบสับรางอัตโนมัติ (Smart Redirect) 🌟
-    # 1. ดึงป้ายชื่อกลุ่มทั้งหมดของคนที่ล็อกอินมาดู
-    user_group_names = request.user.groups.values_list('name', flat=True)
+    # ==========================================
+    # 🌟 ระบบสับรางอัตโนมัติหลัง Login (Smart Role Redirect) 🌟
+    # (ยกเว้น Superuser และ Executive ให้เข้าหน้า Dashboard รวมของผู้บริหารได้ตามปกติ)
+    # ==========================================
+    user_group_names = list(request.user.groups.values_list('name', flat=True))
+    emp = getattr(request.user, 'employee', None)
+    dept_name = (emp.department.name if (emp and emp.department) else '').strip()
 
-    # 2. ถ้านายสถานีเห็นป้ายฝ่ายขาย ให้เตะขึ้นรถด่วนไปหน้า Sales Dashboard ทันที!
-    if 'Knockdown_Sales_Team' in user_group_names or 'Solar_Sales_Team' in user_group_names:
-        return redirect('sales_dashboard')
+    if not request.user.is_superuser and 'Executive' not in user_group_names:
+        # 1. แผนกคลังสินค้าและสโตร์ (เช็กก่อนเผื่อมีกลุ่มอื่นติดค้าง หากสังกัดแผนกคลังสินค้าให้เข้าศูนย์คลังทันที)
+        if 'Inventory_Team' in user_group_names or 'Inventory' in user_group_names or 'คลังสินค้า' in dept_name or 'สโตร์' in dept_name:
+            return redirect('inventory_dashboard')
 
-    # 3. ถ้านายสถานีเห็นป้ายฝ่าย Control ให้เตะไปหน้า Control Dashboard ทันที!
-    if 'Control_Team' in user_group_names:
-        return redirect('control_dashboard')
+        # 2. แผนกวางแผนและควบคุมการผลิต
+        if 'Control_Team' in user_group_names or 'Planner_Team' in user_group_names or 'วางแผน' in dept_name or 'ควบคุม' in dept_name:
+            return redirect('control_dashboard')
 
-    # 🌟 [NEW] 4. ถ้านายสถานีเห็นป้าย หัวหน้าฝ่ายผลิต ให้เตะไปหน้ากระดานผลิตทันที! 🌟
-    if 'Supervisor_Team' in user_group_names and 'Production_Team' in user_group_names:
-        return redirect('production_head_board')
+        # 3. แผนกจัดซื้อ
+        if 'Purchasing_Team' in user_group_names or 'Purchasing' in user_group_names or 'จัดซื้อ' in dept_name:
+            return redirect('/manufacturing/purchasing/dashboard/')
 
-    # 🌟 [UPDATED] 5. ถ้านายสถานีเห็นป้าย ฝ่ายจัดซื้อ (คลุมทั้งชื่อกลุ่ม Purchasing_Team และ Purchasing)
-    if 'Purchasing_Team' in user_group_names or 'Purchasing' in user_group_names:
-        return redirect('purchasing_dashboard')
+        # 4. แผนกออกแบบและประเมินราคา (Blueprint)
+        if 'Blueprint_Team' in user_group_names or 'Blueprint' in user_group_names:
+            return redirect('blueprint_dashboard')
 
-    # 🌟 [NEW] 6. ถ้านายสถานีเห็นป้าย แผนกแบบแปลน (ทั้งหัวหน้าและพนักงาน) ให้เตะไปหน้าแบบแปลนทันที!
-    if 'Blueprint_Team' in user_group_names or 'Blueprint' in user_group_names:
-        return redirect('blueprint_dashboard')
+        # 5. แผนกตรวจสอบคุณภาพ (QC)
+        if 'QC_Team' in user_group_names:
+            return redirect('qc_board')
 
-    # --- โค้ดเดิมของหน้าหลักจะทำงานต่อจากบรรทัดนี้ลงไป (สำหรับแผนกอื่น) ---
+        # 6. แผนกจัดส่งสินค้า (Logistics)
+        if 'Logistics_Team' in user_group_names or 'Logistics' in user_group_names:
+            return redirect('logistics_board')
+
+        # 7. แผนกผลิต (ทั้งหัวหน้าช่างและทีมช่าง)
+        if 'Production_Team' in user_group_names or 'Production' in user_group_names:
+            return redirect('production_head_board')
+
+        # 8. ฝ่ายขาย (บ้านน็อคดาวน์ / โซล่าเซลล์)
+        if 'Knockdown_Sales_Team' in user_group_names or 'Solar_Sales_Team' in user_group_names:
+            return redirect('sales_dashboard')
+
+    # --- หน้า Dashboard รวมสำหรับ Superuser / ผู้บริหาร / บัญชี / HR ---
     today = datetime.date.today()
 
-    # 1. ยอดขายวันนี้
     sales_today = POSOrder.objects.filter(created_at__date=today).aggregate(Sum('total_amount'))['total_amount__sum'] or 0
-
-    # 2. สินค้าใกล้หมด
     low_stock_count = Product.objects.filter(stock_qty__lte=F('min_level'), is_active=True).count()
+    pending_po_count = PurchaseOrder.objects.filter(status='APPROVED', receipt_status__in=['PENDING', 'PARTIAL']).count()
 
-    # 3. PO รอรับของ
-    pending_po_count = PurchaseOrder.objects.filter(status='ORDERED').count()
-
-    # 4. การเงินเดือนนี้
     current_month = today.month
     current_year = today.year
     income_month = Income.objects.filter(date__month=current_month, date__year=current_year).aggregate(Sum('amount'))['amount__sum'] or 0
     expense_month = Expense.objects.filter(date__month=current_month, date__year=current_year).aggregate(Sum('amount'))['amount__sum'] or 0
     profit_month = income_month - expense_month
 
-    user_groups = list(request.user.groups.values_list('name', flat=True))
-
-    # 🌟 5. Logic เช็กสิทธิ์ฝ่ายบัญชี (อ่านจากโปรไฟล์พนักงาน) 🌟
     is_accounting = False
     is_accounting_manager = False
-
-    # ตัวแปรเก็บจำนวนใบงานของช่างโซล่า
     pending_solar_surveys = 0
 
-    if hasattr(request.user, 'employee') and request.user.employee:
-        emp = request.user.employee
-        dept_name = emp.department.name if emp.department else ''
+    if emp:
         rank = emp.business_rank if emp.business_rank else ''
-
-        # เช็กว่าเป็นพนักงานบัญชีหรือไม่
         if 'บัญชี' in dept_name or 'Accounting' in dept_name:
             is_accounting = True
-            # เช็กว่าเป็นระดับหัวหน้าหรือไม่
             if rank in ['Manager', 'Executive', 'Director', 'ผู้จัดการ']:
                 is_accounting_manager = True
 
-        # 🌟 [FIXED] เช็กว่าเป็นทีมช่างโซล่า และดึงงานด้วย Model ที่ถูกต้อง (สถานะ COMPLETED)
         if 'ช่าง' in dept_name or 'ผลิต' in dept_name or 'โซล่า' in dept_name:
             pending_solar_surveys = SolarSurveyJob.objects.filter(surveyor=emp).exclude(status='COMPLETED').count()
 
@@ -89,7 +87,7 @@ def dashboard(request):
         'income_month': income_month,
         'expense_month': expense_month,
         'profit_month': profit_month,
-        'user_groups': user_groups,
+        'user_groups': user_group_names,
         'is_accounting': is_accounting,
         'is_accounting_manager': is_accounting_manager,
         'pending_solar_surveys': pending_solar_surveys,

@@ -27,7 +27,6 @@
         padding-bottom: 0.85rem;
     }
 
-    /* 🌟 รูปย่อในตาราง (แสดงสัดส่วนเต็ม ไม่ตัดขอบภาพ) */
     .bom-thumb-img {
         width: 56px;
         height: 56px;
@@ -53,7 +52,6 @@
         justify-content: center;
     }
 
-    /* 🌟 กล่องพรีวิวภาพขยายลอยตัว (ไม่โดนขอบตารางบัง 100%) */
     #bomHoverPreview {
         position: fixed;
         display: none;
@@ -94,22 +92,24 @@
             </h2>
             <p class="text-muted mb-0">
                 {% if can_view_financials %}
-                    บริหารสูตรวัตถุดิบมาตรฐานของบ้านน็อคดาวน์แต่ละรุ่น พร้อมโครงสร้างต้นทุนและประเมินกำไร
+                    สำหรับผู้จัดการฝ่ายควบคุมการผลิต: บริหารสูตรวัตถุดิบมาตรฐานของแบบบ้านแต่ละรุ่น (Master SKU) พร้อมโครงสร้างต้นทุนและประเมินกำไร
                 {% else %}
-                    รายการแบบบ้านมาตรฐาน สูตรวัตถุดิบเบื้องต้น (BOM) ราคาขาย และกำไรขั้นต้นเมื่อเทียบกับราคาขาย
+                    รายการแบบบ้านมาตรฐานและสูตรวัตถุดิบเบื้องต้น (BOM) สำหรับใช้อ้างอิงถอดวัสดุการผลิต
                 {% endif %}
             </p>
         </div>
 
         <div class="d-flex flex-wrap gap-2">
-            <a href="{{ back_url }}" class="btn btn-outline-secondary rounded-pill shadow-sm px-4 fw-bold bg-white">
-                <i class="fas fa-arrow-left me-2"></i>{{ back_label }}
-            </a>
+            {% if can_manage_bom %}
             <a href="{% url 'import_bom_excel' %}" class="btn btn-outline-success rounded-pill shadow-sm px-4 fw-bold bg-white">
                 <i class="fas fa-file-excel me-2"></i>นำสูตรเข้า (Excel)
             </a>
             <a href="{% url 'bom_create' %}" class="btn btn-bom-primary rounded-pill shadow-sm px-4 fw-bold">
                 <i class="fas fa-plus-circle me-2"></i>สร้างสูตรผลิตใหม่
+            </a>
+            {% endif %}
+            <a href="{{ back_url }}" class="btn btn-dark rounded-pill shadow-sm px-4 fw-bold">
+                <i class="fas fa-arrow-left me-2"></i>{{ back_label }}
             </a>
         </div>
     </div>
@@ -119,7 +119,7 @@
         <div class="card-body py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div class="d-flex align-items-center gap-2">
                 <span class="badge rounded-pill px-3 py-2" style="background-color: #e0f2fe; color: #0369a1; font-size: 0.85rem;">
-                    <i class="fas fa-home me-1"></i> สูตรแบบบ้านทั้งหมด: <strong>{{ boms|length }}</strong> รุ่น
+                    <i class="fas fa-home me-1"></i> สูตรแบบบ้านมาตรฐานทั้งหมด: <strong>{{ boms|length }}</strong> รุ่น
                 </span>
             </div>
             <div style="min-width: 280px;">
@@ -127,7 +127,7 @@
                     <span class="input-group-text bg-light border-end-0 rounded-start-pill ps-3">
                         <i class="fas fa-search text-muted"></i>
                     </span>
-                    <input type="text" id="bomSearchInput" class="form-control bg-light border-start-0 rounded-end-pill" placeholder="ค้นหารหัสสินค้า หรือ ชื่อแบบบ้าน...">
+                    <input type="text" id="bomSearchInput" class="form-control bg-light border-start-0 rounded-end-pill" placeholder="ค้นหารหัสแบบบ้าน (เช่น SD129) หรือ ชื่อรุ่น...">
                 </div>
             </div>
         </div>
@@ -140,7 +140,7 @@
                 <thead class="bg-light text-secondary" style="font-size: 0.82rem; text-transform: uppercase;">
                     <tr>
                         <th class="ps-4 py-3 border-0 text-center" style="width: 84px;">รูปภาพ</th>
-                        <th class="py-3 border-0">รหัสสินค้า</th>
+                        <th class="py-3 border-0">รหัสสินค้า (SKU)</th>
                         <th class="py-3 border-0">ชื่อแบบบ้าน / สินค้า</th>
                         <th class="py-3 border-0 text-center">รายการวัสดุ</th>
                         <th class="py-3 border-0 text-end">ต้นทุนวัตถุดิบ (RM)</th>
@@ -155,13 +155,12 @@
                         <th class="py-3 border-0 text-end fw-bold" style="color: #0f766e;"><i class="fas fa-chart-line me-1"></i>กำไร (สุทธิ)</th>
                         <th class="py-3 border-0 text-end fw-bold" style="color: #0f766e;">% กำไรสุทธิ</th>
                         {% endif %}
-                        <th class="pe-4 py-3 border-0 text-center">จัดการสูตร</th>
+                        <th class="pe-4 py-3 border-0 text-center">เครื่องมือ</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for bom in boms %}
                     <tr class="bom-row">
-                        <!-- รูปภาพแบบบ้าน (ชี้เมาส์แสดงพรีวิวเต็มรูปด้านขวา / คลิกดูจอใหญ่) -->
                         <td class="ps-4 text-center">
                             <div class="d-inline-block">
                                 {% if bom.product.image %}
@@ -173,7 +172,6 @@
                                          data-bs-toggle="modal"
                                          data-bs-target="#bomImgModal{{ bom.pk }}">
 
-                                    <!-- Modal กรณีคลิกที่รูปเพื่อดูภาพขยายค้างไว้ -->
                                     <div class="modal fade" id="bomImgModal{{ bom.pk }}" tabindex="-1" aria-hidden="true">
                                         <div class="modal-dialog modal-dialog-centered">
                                             <div class="modal-content rounded-4 border-0 shadow-lg">
@@ -195,12 +193,10 @@
                             </div>
                         </td>
 
-                        <!-- รหัสสินค้า -->
                         <td>
-                            <span class="badge bg-dark px-2 py-1">{{ bom.product.code }}</span>
+                            <span class="badge bg-dark px-2 py-1 font-monospace">{{ bom.product.code }}</span>
                         </td>
 
-                        <!-- ชื่อแบบบ้าน -->
                         <td>
                             <div class="fw-bold text-dark text-truncate" style="max-width: 240px;" title="{{ bom.product.name }}">
                                 {{ bom.product.name }}
@@ -210,25 +206,19 @@
                             </small>
                         </td>
 
-                        <!-- จำนวนรายการวัสดุ -->
                         <td class="text-center">
                             <span class="badge rounded-pill px-3 py-1" style="background-color: #f1f5f9; color: #334155;">
                                 {{ bom.item_count }} รายการ
                             </span>
                         </td>
 
-                        <!-- ต้นทุนวัตถุดิบ (RM) -->
                         <td class="text-end fw-bold text-danger">฿ {{ bom.total_rm_cost|default:"0.00"|floatformat:"2"|intcomma }}</td>
-
-                        <!-- ราคาขาย -->
                         <td class="text-end fw-bold text-dark">฿ {{ bom.product.sell_price|default:"0.00"|floatformat:"2"|intcomma }}</td>
 
-                        <!-- กำไรขั้นต้น (ราคาขาย - ต้นทุนวัตถุดิบ) -->
                         <td class="text-end fw-bold {% if bom.gross_profit < 0 %}text-danger{% endif %}" {% if bom.gross_profit >= 0 %}style="color: #0284c7;"{% endif %}>
                             ฿ {{ bom.gross_profit|default:"0.00"|floatformat:"2"|intcomma }}
                         </td>
 
-                        <!-- % กำไรขั้นต้นเมื่อเทียบกับราคาขาย -->
                         <td class="text-end">
                             <span class="badge rounded-pill px-2 py-1 fw-bold {% if bom.gross_profit_percentage < 0 %}bg-danger text-white{% else %}bg-success bg-opacity-10 text-success border border-success border-opacity-25{% endif %}" style="font-size: 0.8rem;">
                                 {{ bom.gross_profit_percentage|default:"0.00"|floatformat:"2"|intcomma }}%
@@ -236,33 +226,27 @@
                         </td>
 
                         {% if can_view_financials %}
-                        <!-- ค่าแรงประกอบ -->
                         <td class="text-end fw-bold text-info">฿ {{ bom.labor_cost|default:"0.00"|floatformat:"2"|intcomma }}</td>
 
-                        <!-- ค่าบริหารขาย -->
                         <td class="text-end text-muted">
                             <div class="fw-bold text-dark">฿ {{ bom.calculated_sales_admin|default:"0.00"|floatformat:"2"|intcomma }}</div>
                             <small style="font-size: 0.7rem;">{% if bom.sales_admin_type == 'PERCENT' %}({{ bom.sales_admin_value|floatformat:"2" }}%){% else %}(ยอดคงที่){% endif %}</small>
                         </td>
 
-                        <!-- ค่าขนส่ง -->
                         <td class="text-end text-muted">
                             <div class="fw-bold text-dark">฿ {{ bom.calculated_freight|default:"0.00"|floatformat:"2"|intcomma }}</div>
                             <small style="font-size: 0.7rem;">{% if bom.freight_type == 'PERCENT' %}({{ bom.freight_value|floatformat:"2" }}%){% else %}(ยอดคงที่){% endif %}</small>
                         </td>
 
-                        <!-- ค่าใช้จ่ายอื่นๆ -->
                         <td class="text-end text-muted">
                             <div class="fw-bold text-dark">฿ {{ bom.calculated_misc|default:"0.00"|floatformat:"2"|intcomma }}</div>
                             <small style="font-size: 0.7rem;">{% if bom.misc_expense_type == 'PERCENT' %}({{ bom.misc_expense_value|floatformat:"2" }}%){% else %}(ยอดคงที่){% endif %}</small>
                         </td>
 
-                        <!-- กำไรสุทธิ -->
                         <td class="text-end fw-bold {% if bom.estimated_profit < 0 %}text-danger{% endif %}" {% if bom.estimated_profit >= 0 %}style="color: #0f766e;"{% endif %}>
                             ฿ {{ bom.estimated_profit|default:"0.00"|floatformat:"2"|intcomma }}
                         </td>
 
-                        <!-- % กำไรสุทธิ -->
                         <td class="text-end fw-bold {% if bom.profit_percentage < 0 %}text-danger{% endif %}" {% if bom.profit_percentage >= 0 %}style="color: #0f766e;"{% endif %}>
                             {{ bom.profit_percentage|default:"0.00"|floatformat:"2"|intcomma }}%
                         </td>
@@ -270,7 +254,7 @@
 
                         <td class="pe-4 text-center">
                             <div class="btn-group shadow-sm rounded-pill bg-white">
-                                {% if can_view_financials %}
+                                {% if can_manage_bom %}
                                 <button type="button" class="btn btn-sm btn-white border text-secondary" title="ตั้งค่าต้นทุน/ค่าใช้จ่าย" data-bs-toggle="modal" data-bs-target="#costModal{{ bom.pk }}">
                                     <i class="fas fa-coins text-warning"></i>
                                 </button>
@@ -278,15 +262,17 @@
                                 <a href="{% url 'bom_detail' bom.pk %}" class="btn btn-sm btn-white border" style="color: #0284c7;" title="ดูรายละเอียดสูตร">
                                     <i class="fas fa-search"></i>
                                 </a>
-                                <a href="{% url 'bom_edit' bom.pk %}" class="btn btn-sm btn-white border text-dark" title="แก้ไขรายการวัตถุดิบในสูตร">
+                                {% if can_manage_bom %}
+                                <a href="{% url 'bom_edit' bom.pk %}" class="btn btn-sm btn-white border text-dark" title="แก้ไขรายการวัตถุดิบในสูตร (เฉพาะผู้จัดการ)">
                                     <i class="fas fa-edit"></i>
                                 </a>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
 
-                    {% if can_view_financials %}
-                    <!-- 🌟 Modal แผงควบคุมต้นทุน (เฉพาะหัวหน้า/ผู้บริหาร) 🌟 -->
+                    {% if can_manage_bom %}
+                    <!-- 🌟 Modal แผงควบคุมต้นทุน (เฉพาะผู้จัดการฝ่ายควบคุมการผลิต/ผู้บริหาร) 🌟 -->
                     <div class="modal fade" id="costModal{{ bom.pk }}" tabindex="-1" aria-hidden="true">
                         <div class="modal-dialog modal-dialog-centered">
                             <div class="modal-content rounded-4 border-0 shadow">
@@ -298,7 +284,7 @@
                                     {% csrf_token %}
                                     <div class="modal-body p-4 text-start">
                                         <div class="mb-4">
-                                            <label class="form-label text-muted small fw-bold">แบบบ้าน / สินค้าสำเร็จรูป (FG)</label>
+                                            <label class="form-label text-muted small fw-bold">แบบบ้านมาตรฐาน / สินค้าสำเร็จรูป (FG Master SKU)</label>
                                             <input type="text" class="form-control bg-light fw-bold text-dark" value="{{ bom.product.code }} - {{ bom.product.name }}" readonly>
                                         </div>
 
@@ -349,6 +335,7 @@
                         <td colspan="15" class="text-center py-5 text-muted">
                             <i class="fas fa-folder-open fa-3x mb-3 opacity-25"></i><br>
                             ยังไม่มีข้อมูลสูตรผลิตมาตรฐานในระบบ<br>
+                            {% if can_manage_bom %}
                             <div class="d-flex justify-content-center gap-2 mt-3">
                                 <a href="{% url 'import_bom_excel' %}" class="btn btn-sm btn-outline-success rounded-pill px-4 fw-bold">
                                     <i class="fas fa-file-excel me-1"></i> นำเข้าผ่าน Excel
@@ -357,6 +344,7 @@
                                     <i class="fas fa-plus me-1"></i> สร้างสูตรด้วยตนเอง
                                 </a>
                             </div>
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -374,7 +362,6 @@
 
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        // 1. ระบบค้นหาในตาราง
         const searchInput = document.getElementById("bomSearchInput");
         if (searchInput) {
             searchInput.addEventListener("keyup", function() {
@@ -386,7 +373,6 @@
             });
         }
 
-        // 2. ระบบแสดงรูปขยายด้านขวามือแบบไม่โดนตัดขอบ (Smart Floating Preview)
         const previewBox = document.getElementById("bomHoverPreview");
         const previewImg = document.getElementById("bomHoverPreviewImg");
         const previewCaption = document.getElementById("bomHoverPreviewCaption");
@@ -396,13 +382,11 @@
             const boxHeight = previewBox.offsetHeight || 320;
             const gap = 16;
 
-            // แสดงเยื้องไปทางขวาของรูปย่อเสมอ เพื่อให้เห็นเต็มภาพและไม่ติดขอบซ้ายจอ
             let left = rect.right + gap;
             if (left + boxWidth > window.innerWidth - 16) {
                 left = Math.max(16, window.innerWidth - boxWidth - 16);
             }
 
-            // คำนวณแนวตั้งกึ่งกลางรูปย่อ พร้อมกันไม่ให้ล้นขอบบนหรือขอบล่างหน้าจอ
             let top = rect.top + (rect.height / 2) - (boxHeight / 2);
             if (top < 16) top = 16;
             if (top + boxHeight > window.innerHeight - 16) {

@@ -3,96 +3,123 @@
 
 {% block content %}
 <style>
-    .hover-lift { transition: all 0.3s ease; }
-    .hover-lift:hover { transform: translateY(-10px); box-shadow: 0 15px 30px rgba(0,0,0,0.1) !important; cursor: pointer; }
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
 
-    .tool-link {
-        transition: all 0.2s;
-        border: 1px solid #e0e0e0;
-    }
-    .tool-link:hover {
-        background-color: #f8f9fa;
-        border-color: #0d6efd;
-        transform: scale(1.02);
-    }
+    .hover-lift { transition: all 0.25s ease; }
+    .hover-lift:hover { transform: translateY(-8px); box-shadow: 0 15px 30px rgba(0,0,0,0.08) !important; cursor: pointer; }
+
+    .tool-link { transition: all 0.2s; border: 1px solid #e2e8f0; }
+    .tool-link:hover { background-color: #f8fafc; border-color: #2563eb; transform: scale(1.02); }
 </style>
 
-<div class="container py-5" style="max-width: 900px;">
-    <div class="text-center mb-5">
-        <h3 class="fw-bold text-dark mb-2"><i class="fas fa-cubes text-primary me-2"></i>เพิ่มข้อมูลคลังสินค้าใหม่</h3>
-        <p class="text-muted">กรุณาเลือกประเภทของข้อมูลที่คุณต้องการสร้าง หรือเลือกใช้เครื่องมือนำเข้าข้อมูลจำนวนมาก</p>
+<div class="container py-4" style="max-width: 920px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-1"><i class="fas fa-cubes text-primary me-2"></i>จัดการรหัสสินค้าหลัก / นำเข้าข้อมูล (Master Data)</h3>
+            <p class="text-muted small mb-0">เฉพาะฝ่ายวางแผนและควบคุมการผลิต: สร้างรหัสแบบบ้านมาตรฐาน (FG) วัตถุดิบ (RM) หรือนำเข้าผ่านไฟล์ Excel</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'inventory_dashboard' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-warehouse me-1 text-success"></i> ดูศูนย์คลังสินค้า
+            </a>
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมการผลิต
+            </a>
+        </div>
     </div>
 
-    <div class="row justify-content-center g-4">
-        <div class="col-md-5">
+    <div class="row justify-content-center g-4 mt-1">
+        <div class="col-md-6">
             <a href="{% url 'product_create' %}?type=FG" class="text-decoration-none">
-                <div class="card border-0 shadow-sm h-100 rounded-4 text-center p-5 hover-lift border-top border-5 border-primary">
+                <div class="card border-0 shadow-sm h-100 rounded-4 text-center p-5 hover-lift border-top border-5 border-primary bg-white">
                     <div class="mb-4">
-                        <div class="d-inline-flex align-items-center justify-content-center bg-primary rounded-circle" style="width: 100px; height: 100px;">
-                            <i class="fas fa-cubes text-white" style="font-size: 3.5rem;"></i>
+                        <div class="d-inline-flex align-items-center justify-content-center bg-primary rounded-circle" style="width: 92px; height: 92px;">
+                            <i class="fas fa-home text-white" style="font-size: 3rem;"></i>
                         </div>
                     </div>
-                    <h4 class="fw-bold text-dark mb-1">สินค้าสำเร็จรูป (FG)</h4>
-                    <p class="text-muted small mb-0">แบบบ้านน็อคดาวน์ หรือสินค้าที่ประกอบเสร็จพร้อมขาย</p>
+                    <h4 class="fw-bold text-dark mb-1">แบบบ้านมาตรฐาน / สินค้าสำเร็จรูป (FG)</h4>
+                    <p class="text-muted small mb-0">สร้างรหัสสินค้าหลัก (Master SKU เช่น SD129, ND169) สำหรับใช้เปิดใบเสนอราคาและสั่งผลิต</p>
                 </div>
             </a>
         </div>
 
-        <div class="col-md-5">
+        <div class="col-md-6">
             <a href="{% url 'product_create' %}?type=RM" class="text-decoration-none">
-                <div class="card border-0 shadow-sm h-100 rounded-4 text-center p-5 hover-lift border-top border-5 border-warning">
+                <div class="card border-0 shadow-sm h-100 rounded-4 text-center p-5 hover-lift border-top border-5 border-warning bg-white">
                     <div class="mb-4">
-                        <div class="d-inline-flex align-items-center justify-content-center bg-warning bg-opacity-10 rounded-circle" style="width: 100px; height: 100px;">
-                            <i class="fas fa-toolbox text-warning" style="font-size: 3.5rem;"></i>
+                        <div class="d-inline-flex align-items-center justify-content-center bg-warning bg-opacity-10 rounded-circle" style="width: 92px; height: 92px;">
+                            <i class="fas fa-toolbox text-warning" style="font-size: 3rem;"></i>
                         </div>
                     </div>
-                    <h4 class="fw-bold text-dark mb-1">วัตถุดิบ (RM)</h4>
-                    <p class="text-muted small mb-0">วัสดุก่อสร้าง อุปกรณ์ หรือชิ้นส่วนที่ต้องสั่งซื้อจากร้านค้า</p>
+                    <h4 class="fw-bold text-dark mb-1">วัตถุดิบก่อสร้าง (RM)</h4>
+                    <p class="text-muted small mb-0">วัสดุก่อสร้าง เหล็ก แผ่นผนัง อุปกรณ์ไฟฟ้า/ประปา สำหรับผูกสูตรการผลิต (BOM) และสั่งซื้อ</p>
                 </div>
             </a>
         </div>
     </div>
 
-    <div class="mt-5 pt-4">
-        <div class="text-center mb-4">
-            <h5 class="fw-bold text-muted text-uppercase small" style="letter-spacing: 1px;">ต้องการนำเข้าข้อมูลจำนวนมาก?</h5>
-            <hr class="mx-auto" style="width: 50px; border-top: 3px solid #dee2e6;">
+    <div class="mt-5 pt-3">
+        <div class="text-center mb-3">
+            <h6 class="fw-bold text-muted text-uppercase small" style="letter-spacing: 1px;">เครื่องมือจัดการตารางและนำเข้าข้อมูลจำนวนมาก (Bulk Import)</h6>
         </div>
 
         <div class="row g-3 justify-content-center">
-            <div class="col-md-5">
+            <div class="col-md-6">
                 <a href="{% url 'import_rm_excel' %}" class="text-decoration-none">
                     <div class="bg-white p-3 rounded-4 shadow-sm tool-link d-flex align-items-center">
-                        <div class="bg-success bg-opacity-10 text-success p-2 rounded-3 me-3">
+                        <div class="bg-success bg-opacity-10 text-success p-3 rounded-3 me-3">
                             <i class="fas fa-file-excel fa-lg"></i>
                         </div>
                         <div>
-                            <div class="fw-bold text-dark small">นำเข้าวัตถุดิบ (Excel)</div>
-                            <div class="text-muted" style="font-size: 0.7rem;">อัปโหลดรายชื่อ RM ผ่านไฟล์ .xlsx</div>
+                            <div class="fw-bold text-dark">นำเข้ารายการวัตถุดิบ (Excel)</div>
+                            <div class="text-muted small">อัปโหลดรายชื่อ RM หมวดหมู่ และราคาทุนผ่านไฟล์ .xlsx</div>
                         </div>
                     </div>
                 </a>
             </div>
-            <div class="col-md-5">
+            <div class="col-md-6">
                 <a href="{% url 'import_product_images' %}" class="text-decoration-none">
                     <div class="bg-white p-3 rounded-4 shadow-sm tool-link d-flex align-items-center">
-                        <div class="bg-info bg-opacity-10 text-info p-2 rounded-3 me-3">
+                        <div class="bg-info bg-opacity-10 text-info p-3 rounded-3 me-3">
                             <i class="fas fa-images fa-lg"></i>
                         </div>
                         <div>
-                            <div class="fw-bold text-dark small">นำเข้ารูปภาพวัตถุดิบ</div>
-                            <div class="text-muted" style="font-size: 0.7rem;">จับคู่รูปภาพกับรหัสสินค้าอัตโนมัติ</div>
+                            <div class="fw-bold text-dark">นำเข้ารูปภาพสินค้า/วัตถุดิบ</div>
+                            <div class="text-muted small">จับคู่รูปภาพหลายไฟล์เข้ากับรหัสสินค้า (SKU) อัตโนมัติ</div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a href="{% url 'product_list' %}?type=FG" class="text-decoration-none">
+                    <div class="bg-white p-3 rounded-4 shadow-sm tool-link d-flex align-items-center">
+                        <div class="bg-primary bg-opacity-10 text-primary p-3 rounded-3 me-3">
+                            <i class="fas fa-list-ul fa-lg"></i>
+                        </div>
+                        <div>
+                            <div class="fw-bold text-dark">เปิดตารางแบบบ้านมาตรฐาน (FG)</div>
+                            <div class="text-muted small">ตรวจสอบและแก้ไขข้อมูลหลักของแบบบ้านทั้งหมด</div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a href="{% url 'product_list' %}?type=RM" class="text-decoration-none">
+                    <div class="bg-white p-3 rounded-4 shadow-sm tool-link d-flex align-items-center">
+                        <div class="bg-warning bg-opacity-10 text-warning p-3 rounded-3 me-3">
+                            <i class="fas fa-boxes fa-lg"></i>
+                        </div>
+                        <div>
+                            <div class="fw-bold text-dark">เปิดตารางวัตถุดิบทั้งหมด (RM)</div>
+                            <div class="text-muted small">ตรวจสอบและแก้ไขรหัสวัตถุดิบ ราคาทุน และจุดสั่งซื้อขั้นต่ำ</div>
                         </div>
                     </div>
                 </a>
             </div>
         </div>
-    </div>
-
-    <div class="text-center mt-5">
-        <a href="{% url 'inventory_dashboard' %}" class="btn btn-light border rounded-pill px-4 shadow-sm text-muted">
-            <i class="fas fa-arrow-left me-2"></i> กลับหน้าคลังสินค้า
-        </a>
     </div>
 </div>
 {% endblock %}

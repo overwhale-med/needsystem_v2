@@ -7,7 +7,11 @@
 <script src="https://npmcdn.com/flatpickr/dist/l10n/th.js"></script>
 
 <style>
-    /* CSS สำหรับส่วนหัวและ Card Stats */
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .dashboard-header {
         background: linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%);
         color: white;
@@ -22,9 +26,8 @@
         transition: transform 0.2s;
         background: white;
     }
-    .stat-card:hover { transform: translateY(-5px); }
-    
-    /* ปุ่ม Action */
+    .stat-card:hover { transform: translateY(-4px); }
+
     .btn-action {
         border-radius: 15px;
         padding: 15px;
@@ -35,17 +38,17 @@
     .btn-checkin {
         background: linear-gradient(45deg, #11998e, #38ef7d);
         color: white;
-        box-shadow: 0 4px 15px rgba(56, 239, 125, 0.4);
+        box-shadow: 0 4px 15px rgba(56, 239, 125, 0.35);
     }
     .btn-leave {
-        background: linear-gradient(45deg, #fce38a, #f38181);
+        background: linear-gradient(45deg, #f59e0b, #ef4444);
         color: #fff;
-        box-shadow: 0 4px 15px rgba(243, 129, 129, 0.4);
+        box-shadow: 0 4px 15px rgba(239, 68, 68, 0.3);
     }
-    
+
     .profile-img-circle {
-        width: 100px;
-        height: 100px;
+        width: 92px;
+        height: 92px;
         border-radius: 50%;
         border: 4px solid rgba(255,255,255,0.3);
         object-fit: cover;
@@ -58,48 +61,64 @@
     }
     .blur-text.revealed { filter: blur(0); }
 
-    /* ปรับแต่งช่องวันที่ให้ดูดีขึ้น */
     .flatpickr-input {
         background-color: #f8f9fa !important;
         cursor: pointer;
     }
 </style>
 
-<div class="dashboard-header pt-5 px-4">
+{% with ugroups=request.user.groups.all|stringformat:"s" %}
+<div class="dashboard-header pt-4 px-4">
     <div class="container">
-        <div class="d-flex align-items-center">
-            <div class="me-4">
-                {% if employee.photo %}
-                    <img src="{{ employee.photo.url }}" class="profile-img-circle shadow">
-                {% else %}
-                    <div class="profile-img-circle bg-white text-dark d-flex align-items-center justify-content-center fw-bold fs-1 shadow">
-                        {{ employee.first_name|slice:":1" }}
-                    </div>
-                {% endif %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex align-items-center">
+                <div class="me-3 me-md-4">
+                    {% if employee.photo %}
+                        <img src="{{ employee.photo.url }}" class="profile-img-circle shadow" alt="{{ employee.first_name }}">
+                    {% else %}
+                        <div class="profile-img-circle bg-white text-dark d-flex align-items-center justify-content-center fw-bold fs-1 shadow">
+                            {{ employee.first_name|slice:":1" }}
+                        </div>
+                    {% endif %}
+                </div>
+                <div>
+                    <span class="badge bg-white text-dark mb-2 px-3 rounded-pill">
+                        <i class="fas fa-id-badge me-1 text-primary"></i> {{ employee.emp_id }}
+                    </span>
+                    <h2 class="fw-bold mb-0">
+                        {{ employee.prefix|default:"" }} {{ employee.first_name }} {{ employee.last_name|default:"" }}{% if employee.nickname %} ({{ employee.nickname }}){% endif %}
+                    </h2>
+                    <p class="opacity-75 mb-0">{{ employee.position.title|default:"พนักงาน" }} | {{ employee.department|default:"ไม่ระบุแผนก" }}</p>
+                </div>
             </div>
-            <div>
-                <span class="badge bg-white text-dark mb-2 px-3 rounded-pill">
-                    <i class="fas fa-id-badge me-1"></i> {{ employee.emp_id }}
-                </span>
-                <h2 class="fw-bold mb-0">{{ employee.prefix }} {{ employee.first_name }}</h2>
-                <p class="opacity-75 mb-0">{{ employee.position.title }} | {{ employee.department }}</p>
+
+            <!-- 🌟 ปุ่มนำทางอัจฉริยะ: พากลับกระดานทำงานของแผนกตัวเองทันที (ผ่าน Smart Redirect ที่ /) 🌟 -->
+            <div class="d-flex flex-wrap gap-2">
+                {% if request.user.is_superuser or "Manager_Team" in ugroups or "HR_Team" in ugroups %}
+                <a href="{% url 'manager_dashboard' %}" class="btn btn-warning text-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-clipboard-check me-1"></i> อนุมัติใบลาพนักงาน
+                </a>
+                {% endif %}
+                <a href="{% url 'dashboard' %}" class="btn btn-light text-dark rounded-pill px-4 fw-bold shadow">
+                    <i class="fas fa-arrow-left me-2 text-primary"></i>กลับกระดานทำงานของฉัน
+                </a>
             </div>
         </div>
     </div>
 </div>
 
 <div class="container">
-    
     <div class="row g-4 mb-5">
-        <div class="col-md-3">
+        <!-- กล่องเงินได้สุทธิ -->
+        <div class="{% if employee.sales_group or total_commission > 0 %}col-md-3{% else %}col-md-6{% endif %}">
             <div class="stat-card h-100 p-4 position-relative overflow-hidden">
-                <div class="d-flex justify-content-between align-items-start mb-3">
+                <div class="d-flex justify-content-between align-items-start">
                     <div>
-                        <small class="text-muted text-uppercase fw-bold">เงินได้สุทธิเดือนนี้</small>
+                        <small class="text-muted text-uppercase fw-bold">เงินได้สุทธิล่าสุด</small>
                         <h2 class="fw-bold text-primary mt-1 mb-0 blur-text" id="salaryText" onclick="toggleSalary()">
-                            ฿ {{ payslip.net_salary|default:employee.salary|floatformat:2|intcomma }}
+                            ฿{{ payslip.net_salary|default:employee.salary|default:0|floatformat:2|intcomma }}
                         </h2>
-                        <small class="text-muted" style="font-size: 0.8rem;">คลิกเพื่อแสดง/ซ่อน</small>
+                        <small class="text-muted" style="font-size: 0.8rem;"><i class="far fa-eye me-1"></i>คลิกที่ตัวเลขเพื่อแสดง/ซ่อน</small>
                     </div>
                     <div class="bg-light p-3 rounded-circle text-primary">
                         <i class="fas fa-wallet fa-lg"></i>
@@ -108,13 +127,15 @@
             </div>
         </div>
 
+        <!-- แสดงกล่องคอมมิชชันและกองทุนทีมเฉพาะพนักงานที่มีสังกัดทีมขายหรือมียอดคอมมิชชัน -->
+        {% if employee.sales_group or total_commission > 0 %}
         <div class="col-md-3">
             <div class="stat-card h-100 p-4 position-relative overflow-hidden">
-                <div class="d-flex justify-content-between align-items-start mb-3">
+                <div class="d-flex justify-content-between align-items-start mb-2">
                     <div>
                         <small class="text-muted text-uppercase fw-bold">คอมมิชชันสะสมเดือนนี้</small>
                         <h2 class="fw-bold text-success mt-1 mb-0 blur-text" id="commText" onclick="toggleComm()">
-                            ฿ {{ total_commission|default:"0.00"|floatformat:2|intcomma }}
+                            ฿{{ total_commission|default:"0.00"|floatformat:2|intcomma }}
                         </h2>
                         <small class="text-muted" style="font-size: 0.8rem;">คลิกเพื่อแสดง/ซ่อน</small>
                     </div>
@@ -122,21 +143,19 @@
                         <i class="fas fa-hand-holding-usd fa-lg"></i>
                     </div>
                 </div>
-                <div class="mt-2">
-                    <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" style="font-size: 0.75rem;">
-                        <i class="fas fa-sync-alt me-1"></i> อัปเดตแบบ Real-time
-                    </span>
-                </div>
+                <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" style="font-size: 0.75rem;">
+                    <i class="fas fa-sync-alt me-1"></i> อัปเดตแบบ Real-time
+                </span>
             </div>
         </div>
 
         <div class="col-md-3">
             <div class="stat-card h-100 p-4 position-relative overflow-hidden">
-                <div class="d-flex justify-content-between align-items-start mb-3">
+                <div class="d-flex justify-content-between align-items-start mb-2">
                     <div>
                         <small class="text-muted text-uppercase fw-bold">ยอดเงินกองทุนทีม</small>
                         <h2 class="fw-bold text-info mt-1 mb-0 blur-text" id="fundText" onclick="toggleFund()">
-                            ฿ {{ group_fund|default:"0.00"|floatformat:2|intcomma }}
+                            ฿{{ group_fund|default:"0.00"|floatformat:2|intcomma }}
                         </h2>
                         <small class="text-muted" style="font-size: 0.8rem;">คลิกเพื่อแสดง/ซ่อน</small>
                     </div>
@@ -144,35 +163,40 @@
                         <i class="fas fa-piggy-bank fa-lg"></i>
                     </div>
                 </div>
-                <div class="mt-2">
-                    <span class="badge bg-info bg-opacity-10 text-info rounded-pill px-2 py-1" style="font-size: 0.75rem;">
-                        <i class="fas fa-users me-1"></i> {{ employee.sales_group.name|default:"ไม่มีสังกัดทีม" }}
-                    </span>
-                </div>
+                <span class="badge bg-info bg-opacity-10 text-info rounded-pill px-2 py-1" style="font-size: 0.75rem;">
+                    <i class="fas fa-users me-1"></i> {{ employee.sales_group.name|default:"ไม่มีสังกัดทีม" }}
+                </span>
             </div>
         </div>
+        {% endif %}
 
-        <div class="col-md-3">
-            <div class="stat-card h-100 p-4" style="background: #f8f9fa;">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <small class="text-muted text-uppercase fw-bold">สถานะวันนี้</small>
+        <!-- กล่องสถานะลงเวลาวันนี้ -->
+        <div class="{% if employee.sales_group or total_commission > 0 %}col-md-3{% else %}col-md-6{% endif %}">
+            <div class="stat-card h-100 p-4" style="background: #f8fafc;">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <small class="text-muted text-uppercase fw-bold">สถานะลงเวลาวันนี้</small>
                     {% if today_attendance.time_in %}
                         <span class="badge bg-success rounded-pill px-3">เข้างานแล้ว</span>
                     {% else %}
                         <span class="badge bg-warning text-dark rounded-pill px-3">ยังไม่ลงเวลา</span>
                     {% endif %}
-                 </div>
-                <div class="text-center py-2">
-                    <h1 class="fw-bold display-6 mb-0">
-                        {{ today_attendance.time_in|time:"H:i"|default:"--:--" }}
-                    </h1>
-                    <small class="text-muted">เวลาเข้างาน</small>
+                </div>
+                <div class="d-flex justify-content-around align-items-center text-center pt-2">
+                    <div>
+                        <h2 class="fw-bold text-success mb-0">{{ today_attendance.time_in|time:"H:i"|default:"--:--" }}</h2>
+                        <small class="text-muted">เวลาเข้างาน</small>
+                    </div>
+                    <div class="border-end" style="height: 36px;"></div>
+                    <div>
+                        <h2 class="fw-bold text-danger mb-0">{{ today_attendance.time_out|time:"H:i"|default:"--:--" }}</h2>
+                        <small class="text-muted">เวลาออกงาน</small>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <h5 class="fw-bold text-muted mb-3"><i class="fas fa-bolt me-2"></i>เมนูด่วน</h5>
+    <h5 class="fw-bold text-dark mb-3"><i class="fas fa-bolt text-warning me-2"></i>เมนูบริการพนักงาน</h5>
     <div class="row g-3 mb-5">
         <div class="col-md-4">
             {% if not today_attendance.time_in %}
@@ -180,72 +204,76 @@
                     {% csrf_token %}
                     <input type="hidden" name="latitude" id="latInput">
                     <input type="hidden" name="longitude" id="longInput">
-                    
+
                     <button type="button" onclick="getLocationAndSubmit()" class="btn btn-action btn-checkin w-100 d-flex align-items-center justify-content-center">
                         <i class="fas fa-fingerprint fa-2x me-3"></i>
                         <div class="text-start">
                             <div class="fs-5">ลงเวลาเข้างาน</div>
-                            <small class="opacity-75">Check-in with GPS</small>
+                            <small class="opacity-75">บันทึกเวลาพร้อมพิกัด GPS</small>
                         </div>
                     </button>
                 </form>
             {% elif not today_attendance.time_out %}
-                <form action="{% url 'check_out' %}" method="post" class="w-100">
+                <form action="{% url 'check_out' %}" method="post" class="w-100" onsubmit="return confirm('ยืนยันการลงเวลาออกงานวันนี้ใช่หรือไม่?');">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-action btn-danger w-100 d-flex align-items-center justify-content-center shadow">
                         <i class="fas fa-sign-out-alt fa-2x me-3"></i>
                         <div class="text-start">
                             <div class="fs-5">ลงเวลาออกงาน</div>
-                            <small class="opacity-75">Check-out</small>
+                            <small class="opacity-75">บันทึกเวลาเลิกงาน (Check-out)</small>
                         </div>
                     </button>
                 </form>
             {% else %}
-                <button class="btn btn-secondary w-100 py-3 disabled" style="opacity: 0.6;">
-                    <i class="fas fa-check-double me-2"></i> วันนี้ลงเวลาครบแล้ว
+                <button class="btn btn-secondary btn-action w-100 d-flex align-items-center justify-content-center disabled" style="opacity: 0.7;">
+                    <i class="fas fa-check-double fa-2x me-3"></i>
+                    <div class="text-start">
+                        <div class="fs-5">ลงเวลาครบแล้ว</div>
+                        <small class="opacity-75">บันทึกเข้า-ออกงานวันนี้เรียบร้อย</small>
+                    </div>
                 </button>
             {% endif %}
         </div>
 
         <div class="col-md-4">
             <a href="{% url 'leave_create' %}" class="text-decoration-none">
-                <button class="btn btn-action btn-leave w-100 d-flex align-items-center justify-content-center">
+                <div class="btn btn-action btn-leave w-100 d-flex align-items-center justify-content-center">
                     <i class="fas fa-paper-plane fa-2x me-3"></i>
                     <div class="text-start">
-                        <div class="fs-5">ขอลางาน</div>
-                        <small class="opacity-75">Request Leave</small>
+                        <div class="fs-5">ยื่นใบลางาน</div>
+                        <small class="opacity-75">ลาป่วย / ลากิจ / พักร้อน</small>
                     </div>
-                </button>
+                </div>
             </a>
         </div>
 
         <div class="col-md-4">
             <a href="{% url 'payslip_list' %}" class="text-decoration-none">
-                <button class="btn btn-action btn-light bg-white text-primary w-100 d-flex align-items-center justify-content-center shadow-sm">
+                <div class="btn btn-action bg-white text-primary border w-100 d-flex align-items-center justify-content-center shadow-sm">
                     <i class="fas fa-file-invoice-dollar fa-2x me-3"></i>
                     <div class="text-start">
                         <div class="fs-5">สลิปเงินเดือน</div>
-                        <small class="text-muted">View Payslips</small>
+                        <small class="text-muted">ดูและพิมพ์สลิปเงินเดือนย้อนหลัง</small>
                     </div>
-                </button>
+                </div>
             </a>
         </div>
     </div>
 
-    <div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
         <div class="card-body p-4">
             <form method="get" class="row g-3 align-items-end">
                 <div class="col-md-4">
-                    <label class="form-label fw-bold text-muted small"><i class="fas fa-calendar-alt me-1"></i> วันที่เริ่มต้น</label>
-                    <input type="text" id="startDate" name="start_date" class="form-control bg-light border-0" placeholder="เลือกวันที่..." value="{{ start_date }}">
+                    <label class="form-label fw-bold text-muted small"><i class="fas fa-calendar-alt me-1"></i> ตั้งแต่วันที่</label>
+                    <input type="text" id="startDate" name="start_date" class="form-control bg-light border" placeholder="วว/ดด/ปปปป" value="{{ start_date }}">
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label fw-bold text-muted small"><i class="fas fa-calendar-alt me-1"></i> วันที่สิ้นสุด</label>
-                    <input type="text" id="endDate" name="end_date" class="form-control bg-light border-0" placeholder="เลือกวันที่..." value="{{ end_date }}">
+                    <label class="form-label fw-bold text-muted small"><i class="fas fa-calendar-alt me-1"></i> ถึงวันที่</label>
+                    <input type="text" id="endDate" name="end_date" class="form-control bg-light border" placeholder="วว/ดด/ปปปป" value="{{ end_date }}">
                 </div>
                 <div class="col-md-4">
-                    <button type="submit" class="btn btn-primary w-100 fw-bold shadow-sm">
-                        <i class="fas fa-search me-2"></i>ค้นหาประวัติ
+                    <button type="submit" class="btn btn-dark rounded-pill w-100 fw-bold shadow-sm py-2">
+                        <i class="fas fa-search me-2"></i>ค้นหาประวัติลงเวลา
                     </button>
                 </div>
             </form>
@@ -254,32 +282,37 @@
 
     <div class="row g-4 mb-5">
         <div class="col-lg-6">
-            <div class="card border-0 shadow-sm rounded-4 h-100 overflow-hidden">
-                <div class="card-header bg-white py-3 border-bottom-0">
-                    <h6 class="fw-bold m-0 text-primary"><i class="fas fa-history me-2"></i>ประวัติการลา (Leave History)</h6>
+            <div class="card border-0 shadow-sm rounded-4 h-100 overflow-hidden bg-white">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="fw-bold m-0 text-primary"><i class="fas fa-history me-2"></i>ประวัติการลางานล่าสุด (5 รายการ)</h6>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="bg-light text-muted small text-uppercase">
                             <tr>
-                                <th class="ps-4 py-3">วันที่ลา</th>
-                                <th>ประเภท</th>
-                                <th>สถานะ</th>
+                                <th class="ps-4 py-3">ช่วงวันที่ลา</th>
+                                <th>ประเภทการลา</th>
+                                <th class="text-center pe-4">สถานะอนุมัติ</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for leave in leaves %}
                             <tr>
-                                <td class="ps-4 fw-bold text-dark">{{ leave.start_date|date:"d/m/Y" }}</td>
+                                <td class="ps-4 fw-bold text-dark">
+                                    {{ leave.start_date|date:"d/m/Y" }}
+                                    {% if leave.end_date and leave.end_date != leave.start_date %}
+                                        – {{ leave.end_date|date:"d/m/Y" }}
+                                    {% endif %}
+                                </td>
                                 <td>{{ leave.get_leave_type_display }}</td>
-                                <td>
-                                    <span class="badge bg-{% if leave.status == 'approved' %}success{% elif leave.status == 'rejected' %}danger{% else %}warning{% endif %} bg-opacity-10 text-{% if leave.status == 'approved' %}success{% elif leave.status == 'rejected' %}danger{% else %}warning{% endif %} rounded-pill px-2">
+                                <td class="text-center pe-4">
+                                    <span class="badge bg-{% if leave.status == 'approved' %}success{% elif leave.status == 'rejected' %}danger{% else %}warning text-dark{% endif %} rounded-pill px-3">
                                         {{ leave.get_status_display }}
                                     </span>
                                 </td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="3" class="text-center py-4 text-muted small">ยังไม่มีประวัติการลา</td></tr>
+                            <tr><td colspan="3" class="text-center py-4 text-muted small">ยังไม่มีประวัติการลางาน</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -290,7 +323,7 @@
         <div class="col-lg-6">
             <div class="card border-0 shadow-sm rounded-4 h-100 overflow-hidden bg-dark text-white">
                 <div class="card-header bg-transparent py-3 border-secondary border-opacity-25">
-                    <h6 class="fw-bold m-0"><i class="fas fa-clock me-2 text-warning"></i>บันทึกเวลาเข้า-ออก (Attendance)</h6>
+                    <h6 class="fw-bold m-0"><i class="fas fa-clock me-2 text-warning"></i>บันทึกเวลาเข้า-ออกงาน (Attendance)</h6>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-dark table-hover align-middle mb-0" style="--bs-table-bg: transparent;">
@@ -309,13 +342,13 @@
                                 <td class="text-success fw-bold">{{ log.time_in|time:"H:i"|default:"-" }}</td>
                                 <td class="text-danger fw-bold">{{ log.time_out|time:"H:i"|default:"-" }}</td>
                                 <td class="text-end pe-4">
-                                    {% if log.is_late %}<span class="badge bg-warning text-dark">⚠️ มาสาย</span>
-                                    {% elif log.time_in %}<span class="badge bg-success bg-opacity-25 text-success">ปกติ</span>
+                                    {% if log.is_late %}<span class="badge bg-warning text-dark">มาสาย</span>
+                                    {% elif log.time_in %}<span class="badge bg-success">ปกติ</span>
                                     {% else %}<span class="badge bg-secondary">ขาดงาน</span>{% endif %}
                                 </td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="4" class="text-center py-4 text-muted small">ไม่พบข้อมูลในช่วงเวลานี้</td></tr>
+                            <tr><td colspan="4" class="text-center py-4 text-muted small">ไม่พบประวัติการลงเวลาในช่วงวันที่เลือก</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -324,53 +357,48 @@
         </div>
     </div>
 </div>
+{% endwith %}
 
 <script>
-    // ✅ ฟังก์ชันดึงพิกัด GPS ก่อนส่งฟอร์ม (Step 2)
     function getLocationAndSubmit() {
         const form = document.getElementById('checkInForm');
         const btn = form.querySelector('button');
-        
+
         if (navigator.geolocation) {
-            // โชว์ Loading สวยๆ
             btn.disabled = true;
             btn.innerHTML = '<i class="fas fa-spinner fa-spin me-3"></i> กำลังดึงพิกัด GPS...';
 
             navigator.geolocation.getCurrentPosition(
                 (position) => {
-                    // ดึงค่าใส่ Hidden Input
                     document.getElementById('latInput').value = position.coords.latitude;
                     document.getElementById('longInput').value = position.coords.longitude;
-                    form.submit(); // ส่งข้อมูลเข้าเซิร์ฟเวอร์
+                    form.submit();
                 },
                 (error) => {
-                    let msg = "ไม่สามารถเข้าถึงตำแหน่งได้: ";
+                    let msg = "ไม่สามารถเข้าถึงพิกัด GPS ได้: ";
                     switch(error.code) {
-                        case error.PERMISSION_DENIED: msg += "คุณไม่ได้อนุญาตให้เข้าถึงพิกัด"; break;
-                        case error.POSITION_UNAVAILABLE: msg += "ข้อมูลพิกัดไม่พร้อมใช้งาน"; break;
-                        case error.TIMEOUT: msg += "หมดเวลาดึงพิกัด"; break;
-                        default: msg += "เกิดข้อผิดพลาดที่ไม่รู้จัก"; break;
+                        case error.PERMISSION_DENIED: msg += "ไม่ได้อนุญาตสิทธิ์เข้าถึงตำแหน่ง"; break;
+                        case error.POSITION_UNAVAILABLE: msg += "สัญญาณพิกัดไม่พร้อมใช้งาน"; break;
+                        case error.TIMEOUT: msg += "หมดเวลาค้นหาพิกัด"; break;
+                        default: msg += "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ"; break;
                     }
-                    alert(msg + "\n\nระบบจะลงเวลาเช็คอินโดยไม่มีพิกัดตำแหน่งค่ะ");
-                    form.submit(); // ส่งต่อแม้ดึงพิกัดไม่ได้ (เพื่อให้พนักงานเช็คอินได้แม้ในที่อับสัญญาณ)
+                    alert(msg + "\n\nระบบจะบันทึกเวลาเข้างานโดยไม่มีพิกัด GPS ครับ");
+                    form.submit();
                 },
-                { enableHighAccuracy: true, timeout: 7000 } // ความแม่นยำสูง รอไม่เกิน 7 วิ
+                { enableHighAccuracy: true, timeout: 7000 }
             );
         } else {
-            alert("เบราว์เซอร์ของคุณไม่รองรับการดึงพิกัด GPS ค่ะ");
             form.submit();
         }
     }
 
-    // ฟังก์ชันส่วนอื่นๆ คงเดิม
     document.addEventListener('DOMContentLoaded', function() {
         flatpickr("#startDate", { locale: "th", dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", defaultDate: "{{ start_date }}" });
         flatpickr("#endDate", { locale: "th", dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", defaultDate: "{{ end_date }}" });
     });
 
-    function toggleSalary() { document.getElementById("salaryText").classList.toggle("revealed"); }
-    function toggleComm() { document.getElementById("commText").classList.toggle("revealed"); }
-    function toggleFund() { document.getElementById("fundText").classList.toggle("revealed"); }
+    function toggleSalary() { const el = document.getElementById("salaryText"); if (el) el.classList.toggle("revealed"); }
+    function toggleComm() { const el = document.getElementById("commText"); if (el) el.classList.toggle("revealed"); }
+    function toggleFund() { const el = document.getElementById("fundText"); if (el) el.classList.toggle("revealed"); }
 </script>
-
 {% endblock %}

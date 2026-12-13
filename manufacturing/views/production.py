@@ -22,6 +22,59 @@ from master_data.models import CompanyInfo
 from inventory.models import Product, StockMovement
 from accounting.models import Expense
 
+
+# ==========================================
+# 🌟 ฟังก์ชันมาตรฐานสากล (Master SKU): รับบ้านสำเร็จรูปเข้าลานจอดที่รหัสสินค้าหลักโดยตรง
+# ==========================================
+def _receive_completed_fg_into_yard(order, user, note_suffix="ผ่าน QC"):
+    """
+    มาตรฐานสากล 1 Master SKU:
+    1. รับสต็อกเข้าที่รหัสสินค้าแม่ (order.product เช่น SD129, ND169) โดยตรง ไม่สร้างรหัสสินค้า -JOB ใหม่
+    2. ป้องกันการกดรับเข้าคลังซ้ำซ้อน (Idempotent Guard จาก QCReceiptDoc)
+    3. บันทึกใบรับ QCReceiptDoc และประวัติสต็อกการ์ด StockMovement (IN) อ้างอิงเลข JOB และชื่อลูกค้าชัดเจน
+    """
+    master_product = order.product
+
+    # ป้องกันการรับเข้าซ้ำหากใบสั่งผลิตนี้เคยออกใบ QCReceiptDoc รับเข้าคลังไปแล้ว
+    existing_qc_doc = QCReceiptDoc.objects.filter(production_order=order).first()
+    if existing_qc_doc:
+        return master_product, existing_qc_doc, False
+
+    qty = Decimal(str(order.quantity or 1))
+    cust_info = f" | ลค. {order.customer_name}" if order.customer_name else " | ผลิตเข้าสต็อกพร้อมขาย"
+
+    qc_doc = QCReceiptDoc.objects.create(
+        production_order=order,
+        product=master_product,
+        quantity=qty,
+        created_by=user
+    )
+
+    before_qty = Decimal(str(master_product.stock_qty or 0))
+    StockMovement.objects.create(
+        doc=None,
+        reference_doc=qc_doc.doc_no,
+        note=f"รับเข้าลานจากผลิต {order.code} ({note_suffix}{cust_info})",
+        product=master_product,
+        quantity=qty,
+        movement_type='IN',
+        created_by=user
+    )
+
+    # ตรวจสอบว่า StockMovement.save() บวก stock_qty ให้แล้วหรือยัง ถ้ายังให้บวกเพิ่มทันที (ไม่บวกเบิ้ล)
+    master_product.refresh_from_db()
+    if Decimal(str(master_product.stock_qty or 0)) == before_qty:
+        master_product.stock_qty = before_qty + qty
+        master_product.save(update_fields=['stock_qty'])
+
+    order.status = 'COMPLETED'
+    order.finish_date = timezone.now().date()
+    order.is_qc_passed = True
+    order.save()
+
+    return master_product, qc_doc, True
+
+
 # ==========================================
 # 🌟 รายการใบสั่งผลิต (Production List)
 # ==========================================
@@ -71,6 +124,7 @@ def production_list(request):
     }
     return render(request, 'manufacturing/production_list.html', context)
 
+
 @login_required
 def production_create(request):
     fg_with_bom = [bom.product for bom in BOM.objects.select_related('product').all()]
@@ -94,6 +148,7 @@ def production_create(request):
         'salespersons': Salesperson.objects.select_related('branch').all().order_by('name')
     })
 
+
 @login_required
 def start_production(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
@@ -105,9 +160,11 @@ def start_production(request, pk):
     messages.success(request, f"🚀 ยืนยันแผนงาน {order.code} แล้ว! งานถูกส่งไปที่ฝ่ายจัดซื้อ")
     return redirect('production_list')
 
+
 @login_required
 def start_actual_production(request, pk):
     return redirect('production_list')
+
 
 @login_required
 def production_detail(request, pk):
@@ -118,29 +175,22 @@ def production_detail(request, pk):
         'raw_materials': Product.objects.filter(product_type='RM', is_active=True).order_by('code')
     })
 
+
 @login_required
 @transaction.atomic
 def production_process(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
-    if order.status == 'COMPLETED':
+    if order.status == 'COMPLETED' or order.is_qc_passed:
         messages.warning(request, "⚠️ รายการนี้ผลิตเสร็จและรับเข้าคลังไปแล้ว!")
         return redirect('production_list')
 
-    main_product = order.product
-
-    desc_text = f"รับสินค้า {main_product.name} จากการผลิต {order.code}"
-    if order.customer_name:
-        desc_text += f" (ลค. {order.customer_name})"
-
-    qc_doc = QCReceiptDoc.objects.create(production_order=order, product=main_product, quantity=Decimal(str(order.quantity)), created_by=request.user)
-    StockMovement.objects.create(doc=None, reference_doc=qc_doc.doc_no, note=desc_text, product=main_product, quantity=Decimal(str(order.quantity)), movement_type='IN', created_by=request.user)
-
-    order.status = 'COMPLETED'
-    order.finish_date = timezone.now().date()
-    order.save()
-
-    messages.success(request, f"🎉 สำเร็จ! รับ {main_product.name} ({order.quantity} หลัง) เข้าคลังเรียบร้อยแล้ว!")
+    allocated_product, qc_doc, created = _receive_completed_fg_into_yard(order, request.user, note_suffix="รับเข้าจากใบสั่งผลิต")
+    if created:
+        messages.success(request, f"🎉 สำเร็จ! รับ {allocated_product.name} ({order.quantity} หลัง) เข้าลานจอดพร้อมบันทึกสต็อกการ์ดเรียบร้อยแล้ว!")
+    else:
+        messages.warning(request, f"⚠️ ใบสั่งผลิต {order.code} เคยรับเข้าคลังไปแล้ว ({qc_doc.doc_no})")
     return redirect('production_list')
+
 
 @login_required
 def add_additional_material(request, pk):
@@ -161,6 +211,7 @@ def add_additional_material(request, pk):
         else: messages.error(request, "❌ กรุณาเลือกวัตถุดิบและใส่จำนวนให้ถูกต้อง")
     return redirect(request.META.get('HTTP_REFERER', 'production_list'))
 
+
 @login_required
 def delete_production_material(request, pk):
     mat = get_object_or_404(ProductionOrderMaterial, pk=pk)
@@ -170,17 +221,21 @@ def delete_production_material(request, pk):
     else: messages.error(request, "❌ ไม่สามารถลบได้เนื่องจากใบสั่งผลิตนี้ดำเนินการเสร็จสิ้นแล้ว")
     return redirect(request.META.get('HTTP_REFERER', 'production_list'))
 
+
 @login_required
 def production_print(request, po_id):
     po = get_object_or_404(ProductionOrder, id=po_id)
     return render(request, 'manufacturing/production_print.html', {'po': po, 'bom': BOM.objects.filter(product=po.product).first(), 'company': CompanyInfo.objects.first()})
+
 
 @login_required
 def generate_pos_from_production(request, pk):
     messages.info(request, "ฟังก์ชันนี้กำลังอยู่ระหว่างการพัฒนาเพิ่มเติม")
     return redirect('ppo_prepare')
 
+
 @login_required
+@transaction.atomic
 def update_production_board(request, pk):
     if request.method == 'POST':
         order = get_object_or_404(ProductionOrder, pk=pk)
@@ -189,15 +244,20 @@ def update_production_board(request, pk):
 
         if action == 'update_note':
             order.note = request.POST.get('note', '')
-            order.save()
+            order.save(update_fields=['note'])
             messages.success(request, f"💾 บันทึกหมายเหตุสำหรับ {order.code} เรียบร้อยแล้ว")
-            if redirect_to == 'inventory_board': return redirect('inventory_board')
+            if redirect_to == 'inventory_board':
+                return redirect('inventory_dashboard')
 
-        if 'completed_departments' in request.POST: order.completed_departments.set(request.POST.getlist('completed_departments'))
-        elif action in ['update_progress', 'qc_complete_and_receive']: order.completed_departments.clear()
+        if 'completed_departments' in request.POST:
+            order.completed_departments.set(request.POST.getlist('completed_departments'))
+        elif action in ['update_progress', 'qc_complete_and_receive']:
+            order.completed_departments.clear()
 
-        if 'production_team' in request.POST: order.production_team_id = request.POST.get('production_team') or None
-        if 'branch' in request.POST: order.branch_id = request.POST.get('branch') or None
+        if 'production_team' in request.POST:
+            order.production_team_id = request.POST.get('production_team') or None
+        if 'branch' in request.POST:
+            order.branch_id = request.POST.get('branch') or None
 
         if action == 'dispatch' and order.status == 'NEW_JOB':
             order.status = 'WAITING_BLUEPRINT'
@@ -211,13 +271,12 @@ def update_production_board(request, pk):
             order.qc_aircon = request.POST.get('qc_aircon') == 'on'
 
             if action == 'qc_complete_and_receive' and order.status != 'COMPLETED':
-                qc_doc = QCReceiptDoc.objects.create(production_order=order, product=order.product, quantity=Decimal(str(order.quantity)), created_by=request.user)
-                StockMovement.objects.create(doc=None, reference_doc=qc_doc.doc_no, note=f"รับสินค้า {order.product.name} จาก {order.code} (QC Pass)", product=order.product, quantity=Decimal(str(order.quantity)), movement_type='IN', created_by=request.user)
-                order.status = 'COMPLETED'
-                order.finish_date = timezone.now().date()
-                order.is_qc_passed = True
-                messages.success(request, f"🎉 ผ่าน QC และรับ {order.product.name} เข้าคลังแล้ว! งานย้ายไปช่อง W4 พร้อมส่ง")
-            else: messages.success(request, f"✅ อัปเดตความคืบหน้า {order.code} เรียบร้อยแล้ว!")
+                order.save()
+                alloc_prod, _, created = _receive_completed_fg_into_yard(order, request.user, note_suffix="QC Pass จากกระดานควบคุม")
+                if created:
+                    messages.success(request, f"🎉 ผ่าน QC และรับ {alloc_prod.name} เข้าลานจอดพร้อมบันทึกสต็อกการ์ดแล้ว!")
+            else:
+                messages.success(request, f"✅ อัปเดตความคืบหน้า {order.code} เรียบร้อยแล้ว!")
 
         if request.POST.get('is_closed') == 'on':
             order.is_closed = True
@@ -227,6 +286,7 @@ def update_production_board(request, pk):
         order.save()
     return redirect(request.META.get('HTTP_REFERER', 'production_list'))
 
+
 # ==========================================
 # 🌟 ระบบ QC (Quality Control)
 # ==========================================
@@ -235,9 +295,10 @@ def submit_to_qc(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
     if order.status in ['IN_PROGRESS', 'REWORK']:
         order.status = 'WAITING_QC'
-        order.save()
+        order.save(update_fields=['status'])
         messages.success(request, f"✅ ส่งงาน {order.code} ให้แผนก QC ตรวจสอบเรียบร้อยแล้ว!")
     return redirect('production_head_board')
+
 
 @login_required
 @transaction.atomic
@@ -254,42 +315,65 @@ def process_qc(request, pk):
 
         if action == 'save_progress':
             comments = request.POST.get('comments', '')
-            for f in request.FILES.getlist('passed_media'): QCPassedMedia.objects.create(production_order=order, uploaded_by=getattr(request.user, 'employee', None), file=f)
+            for f in request.FILES.getlist('passed_media'):
+                QCPassedMedia.objects.create(production_order=order, uploaded_by=getattr(request.user, 'employee', None), file=f)
             failed_files = request.FILES.getlist('failed_media')
             if failed_files or comments:
-                log, created = QCInspectionLog.objects.get_or_create(production_order=order, round_number=order.rework_count + 1, defaults={'inspector': getattr(request.user, 'employee', None), 'status': 'FAILED', 'comments': comments})
-                if not created and comments: log.comments = comments; log.save()
-                for f in failed_files: QCFailedMedia.objects.create(qc_log=log, file=f)
+                log, created = QCInspectionLog.objects.get_or_create(
+                    production_order=order,
+                    round_number=order.rework_count + 1,
+                    defaults={'inspector': getattr(request.user, 'employee', None), 'status': 'FAILED', 'comments': comments}
+                )
+                if not created and comments:
+                    log.comments = comments
+                    log.save()
+                for f in failed_files:
+                    QCFailedMedia.objects.create(qc_log=log, file=f)
             order.save()
             messages.success(request, f"💾 บันทึกความคืบหน้าและรูปภาพสำหรับ {order.code} ลงฐานข้อมูลเรียบร้อยแล้ว!")
 
         elif action == 'pass':
-            allocated_product, _ = Product.objects.get_or_create(code=f"{order.product.code}-{order.code}", defaults={'name': f"{order.product.name} [{order.code}]"[:255], 'category': order.product.category, 'product_type': 'FG', 'sell_price': order.product.sell_price, 'cost_price': order.product.cost_price, 'min_level': 0, 'stock_qty': 0, 'is_active': True, 'image': order.product.image})
-            qc_doc = QCReceiptDoc.objects.create(production_order=order, product=allocated_product, quantity=Decimal(str(order.quantity)), created_by=request.user)
-            StockMovement.objects.create(doc=None, reference_doc=qc_doc.doc_no, note=f"รับสินค้าจากฝ่ายผลิต {order.code} (ผ่าน QC)", product=allocated_product, quantity=Decimal(str(order.quantity)), movement_type='IN', created_by=request.user)
+            if order.status == 'COMPLETED' or order.is_qc_passed:
+                messages.warning(request, f"⚠️ ใบงาน {order.code} ผ่านการตรวจ QC และรับเข้าคลังไปแล้วก่อนหน้านี้")
+                return redirect('qc_board')
 
-            order.status = 'COMPLETED'
-            order.finish_date = timezone.now().date()
-            order.is_qc_passed = True
             order.save()
-            QCInspectionLog.objects.create(production_order=order, round_number=order.rework_count + 1, inspector=getattr(request.user, 'employee', None), status='PASSED', comments="ผ่านการตรวจสอบเรียบร้อย")
-            for f in request.FILES.getlist('passed_media'): QCPassedMedia.objects.create(production_order=order, uploaded_by=getattr(request.user, 'employee', None), file=f)
-            messages.success(request, f"🎉 ตรวจผ่านเรียบร้อย! รับ {allocated_product.name} เข้าคลังแล้ว พร้อมบันทึกคลังภาพ/คลิป")
+            allocated_product, _, created = _receive_completed_fg_into_yard(order, request.user, note_suffix="ผ่าน QC")
+            if created:
+                QCInspectionLog.objects.create(
+                    production_order=order,
+                    round_number=order.rework_count + 1,
+                    inspector=getattr(request.user, 'employee', None),
+                    status='PASSED',
+                    comments="ผ่านการตรวจสอบเรียบร้อย"
+                )
+                for f in request.FILES.getlist('passed_media'):
+                    QCPassedMedia.objects.create(production_order=order, uploaded_by=getattr(request.user, 'employee', None), file=f)
+                messages.success(request, f"🎉 ตรวจผ่านเรียบร้อย! รับ {allocated_product.name} เข้าลานจอดพร้อมบันทึกสต็อกการ์ดและคลังภาพสำเร็จ")
 
         elif action == 'fail':
             comments = request.POST.get('comments', '')
             order.rework_count += 1
             order.status = 'REWORK'
-            log, _ = QCInspectionLog.objects.get_or_create(production_order=order, round_number=order.rework_count, defaults={'inspector': getattr(request.user, 'employee', None), 'status': 'FAILED', 'comments': comments})
-            log.comments, log.inspector = comments, getattr(request.user, 'employee', None)
-            if 'defect_image_1' in request.FILES: log.defect_image_1 = request.FILES['defect_image_1']
-            if 'defect_image_2' in request.FILES: log.defect_image_2 = request.FILES['defect_image_2']
+            log, _ = QCInspectionLog.objects.get_or_create(
+                production_order=order,
+                round_number=order.rework_count,
+                defaults={'inspector': getattr(request.user, 'employee', None), 'status': 'FAILED', 'comments': comments}
+            )
+            log.comments = comments
+            log.inspector = getattr(request.user, 'employee', None)
+            if 'defect_image_1' in request.FILES:
+                log.defect_image_1 = request.FILES['defect_image_1']
+            if 'defect_image_2' in request.FILES:
+                log.defect_image_2 = request.FILES['defect_image_2']
             log.save()
-            for f in request.FILES.getlist('failed_media'): QCFailedMedia.objects.create(qc_log=log, file=f)
+            for f in request.FILES.getlist('failed_media'):
+                QCFailedMedia.objects.create(qc_log=log, file=f)
             order.save()
             messages.warning(request, f"🚨 ตีกลับงาน {order.code} ให้ช่างแก้ไขเรียบร้อย พร้อมแนบรูป/คลิปตำหนิ (รอบที่ {order.rework_count})")
 
     return redirect('qc_board')
+
 
 # ==========================================
 # 🌟 ศูนย์ตรวจสอบแบบแปลน (Blueprint Hub)
@@ -336,6 +420,7 @@ def blueprint_hub(request):
         'q_job': q_job, 'q_customer': q_customer, 'search_sp': search_sp, 'claim_status': claim_status,
     })
 
+
 @login_required
 def blueprint_workspace(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
@@ -352,6 +437,7 @@ def blueprint_workspace(request, pk):
         'is_manager': is_manager,
         'is_supervisor': is_supervisor,
     })
+
 
 @login_required
 def blueprint_submit_review(request, pk):
@@ -381,6 +467,7 @@ def blueprint_submit_review(request, pk):
         messages.success(request, f"📤 ส่งแบบแปลนและ BOM ของ {order.code} ให้หัวหน้าแผนกตรวจสอบเรียบร้อยแล้ว!")
         return redirect('blueprint_dashboard')
     return redirect('blueprint_workspace', pk=pk)
+
 
 @login_required
 def blueprint_approve(request, pk):
@@ -427,6 +514,7 @@ def blueprint_approve(request, pk):
         return redirect(reverse('blueprint_dashboard') + '#history')
     return redirect('blueprint_workspace', pk=pk)
 
+
 @login_required
 def blueprint_reject(request, pk):
     """หัวหน้าแผนกตีกลับแบบแปลน/BOM ให้พนักงานแก้ไข"""
@@ -443,6 +531,7 @@ def blueprint_reject(request, pk):
         messages.warning(request, f"↩️ ตีกลับ JOB {order.code} ให้ทีมเขียนแบบแก้ไขเรียบร้อยแล้ว")
         return redirect('blueprint_dashboard')
     return redirect('blueprint_workspace', pk=pk)
+
 
 @login_required
 def upload_blueprint(request, pk):
@@ -463,9 +552,11 @@ def upload_blueprint(request, pk):
     referer = request.META.get('HTTP_REFERER')
     return redirect(referer) if referer else redirect('blueprint_workspace', pk=order.pk)
 
+
 @login_required
 def blueprint_viewer(request, pk):
     return render(request, 'manufacturing/blueprint_viewer.html', {'order': get_object_or_404(ProductionOrder, pk=pk)})
+
 
 @login_required
 @transaction.atomic
@@ -502,6 +593,7 @@ def blueprint_create_claim(request):
         else: messages.warning(request, "⚠️ กรุณาเลือกงานอย่างน้อย 1 รายการ")
     return redirect(reverse('blueprint_dashboard') + '#claim')
 
+
 @login_required
 def print_blueprint_claim(request, pk):
     claim = get_object_or_404(BlueprintClaim, pk=pk)
@@ -517,6 +609,7 @@ def print_blueprint_claim(request, pk):
         'fund_amount': claim.total_amount - total_split_amount, 'fund_percentage': Decimal('100') - total_split_percent,
     })
 
+
 @login_required
 @transaction.atomic
 def pay_blueprint_claim(request, claim_id):
@@ -531,6 +624,7 @@ def pay_blueprint_claim(request, claim_id):
     referer = request.META.get('HTTP_REFERER')
     return redirect(referer) if referer else redirect('blueprint_dashboard')
 
+
 # ==========================================
 # 🌟 ระบบหัวหน้าจ่ายงานรายบุคคล & จัดการคำขอออกแบบก่อนมัดจำ (BPR)
 # ==========================================
@@ -542,6 +636,7 @@ def _is_blueprint_leader(user):
         or 'Executive' in user_groups
         or ('Supervisor_Team' in user_groups and ('Blueprint_Team' in user_groups or 'Blueprint' in user_groups))
     )
+
 
 @login_required
 def assign_job_blueprint(request, pk):
@@ -567,6 +662,7 @@ def assign_job_blueprint(request, pk):
             messages.warning(request, "⚠️ กรุณาเลือกชื่อลูกน้องที่ต้องการมอบหมายงาน")
     return redirect(reverse('blueprint_dashboard') + '#inbox')
 
+
 @login_required
 def assign_blueprint_request(request, req_id):
     """หัวหน้าแผนกมอบหมายคำขอออกแบบก่อนมัดจำ (BPR) จากเซลส์ให้ลูกน้องรายคน"""
@@ -588,6 +684,7 @@ def assign_blueprint_request(request, req_id):
         else:
             messages.warning(request, "⚠️ กรุณาเลือกชื่อลูกน้องที่ต้องการมอบหมายงาน")
     return redirect(reverse('blueprint_dashboard') + '#inbox')
+
 
 @login_required
 def blueprint_request_workspace(request, req_id):
@@ -619,6 +716,7 @@ def blueprint_request_workspace(request, req_id):
         'is_supervisor': is_supervisor,
     })
 
+
 @login_required
 def upload_blueprint_request_file(request, req_id):
     bp_req = get_object_or_404(BlueprintRequest, pk=req_id)
@@ -633,6 +731,7 @@ def upload_blueprint_request_file(request, req_id):
         bp_req.save()
         messages.success(request, f"📎 อัปโหลดไฟล์แบบแปลนสำหรับคำขอ {bp_req.code} เรียบร้อยแล้ว")
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
+
 
 @login_required
 def load_bpr_standard_bom(request, req_id):
@@ -662,6 +761,7 @@ def load_bpr_standard_bom(request, req_id):
                 messages.error(request, "❌ ไม่พบสูตรมาตรฐานสำหรับรุ่นบ้านนี้")
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
 
+
 @login_required
 def add_bpr_material(request, req_id):
     bp_req = get_object_or_404(BlueprintRequest, pk=req_id)
@@ -688,6 +788,7 @@ def add_bpr_material(request, req_id):
             messages.error(request, "❌ กรุณาเลือกวัตถุดิบและระบุจำนวนให้ถูกต้อง")
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
 
+
 @login_required
 def delete_bpr_material(request, item_id):
     item = get_object_or_404(BlueprintRequestItem, pk=item_id)
@@ -696,6 +797,7 @@ def delete_bpr_material(request, item_id):
         item.delete()
         messages.success(request, "🗑️ ลบรายการวัตถุดิบออกจาก BOM เรียบร้อยแล้ว")
     return redirect('blueprint_request_workspace', req_id=req_id)
+
 
 @login_required
 def submit_blueprint_request(request, req_id):
@@ -718,6 +820,7 @@ def submit_blueprint_request(request, req_id):
         messages.success(request, f"📤 ส่งแบบแปลนและรายการประเมิน BOM ({bp_req.code}) ให้หัวหน้าแผนกตรวจสอบแล้ว!")
         return redirect('blueprint_dashboard')
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
+
 
 @login_required
 def approve_blueprint_request(request, req_id):
@@ -749,6 +852,7 @@ def approve_blueprint_request(request, req_id):
         return redirect('blueprint_dashboard')
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
 
+
 @login_required
 def reject_blueprint_request(request, req_id):
     """หัวหน้าตีกลับคำขอออกแบบให้ลูกน้องแก้ไข"""
@@ -763,6 +867,7 @@ def reject_blueprint_request(request, req_id):
         messages.warning(request, f"↩️ ตีกลับคำขอ {bp_req.code} ให้พนักงานเขียนแบบแก้ไขเรียบร้อยแล้ว")
         return redirect('blueprint_dashboard')
     return redirect('blueprint_request_workspace', req_id=bp_req.id)
+
 
 @login_required
 def bpr_chat_messages_api(request, req_id):
@@ -821,6 +926,7 @@ def bpr_chat_messages_api(request, req_id):
         'messages': data,
     })
 
+
 @login_required
 def bpr_chat_send_api(request, req_id):
     """บันทึกข้อความแชทหรือไฟล์แนบใหม่ลงในคำขอออกแบบ (เป็นหลักฐานห้ามลบ)"""
@@ -854,6 +960,7 @@ def bpr_chat_send_api(request, req_id):
         request=bp_req, user=request.user, defaults={'last_read_at': timezone.now()}
     )
     return JsonResponse({'success': True})
+
 
 @login_required
 def blueprint_chat_notifications_api(request):
@@ -930,6 +1037,7 @@ def blueprint_chat_notifications_api(request):
         'notifications': notifications,
     })
 
+
 # ==========================================
 # 🌟 ศูนย์รวมแฟ้มภาพและประวัติ (Media Hub & Logs)
 # ==========================================
@@ -942,6 +1050,7 @@ def media_hub(request, pk):
         'service_tickets': order.service_tickets.all().order_by('-created_at'),
     })
 
+
 @login_required
 def media_hub_list(request):
     search_q = request.GET.get('q', '')
@@ -949,11 +1058,19 @@ def media_hub_list(request):
     if search_q: orders = orders.filter(Q(code__icontains=search_q) | Q(customer_name__icontains=search_q) | Q(product__name__icontains=search_q))
     return render(request, 'manufacturing/media_hub_list.html', {'orders': orders[:100], 'search_q': search_q})
 
+
 @login_required
 def my_production_log(request):
     emp = getattr(request.user, 'employee', None)
     team = emp.production_team if emp else None
-    is_manager = request.user.is_superuser or (emp and emp.business_rank and emp.business_rank.lower() in ['manager', 'director', 'executive'])
+    user_groups = list(request.user.groups.values_list('name', flat=True))
+    dept_name = emp.department.name if (emp and emp.department) else ''
+    is_manager = (
+        request.user.is_superuser
+        or any(g in user_groups for g in ['Manager_Team', 'Executive', 'Control_Team', 'Planner_Team'])
+        or ('วางแผน' in dept_name or 'ควบคุม' in dept_name)
+        or (emp and emp.business_rank and emp.business_rank.lower() in ['manager', 'director', 'executive'])
+    )
 
     if is_manager:
         orders = ProductionOrder.objects.select_related('product', 'salesperson', 'production_team', 'transporter', 'blueprint_approved_by').filter(
@@ -961,17 +1078,30 @@ def my_production_log(request):
         ).order_by('-finish_date', '-id')[:100]
     elif team:
         orders = ProductionOrder.objects.select_related('product', 'salesperson', 'production_team').filter(production_team=team, status__in=['COMPLETED', 'CLOSED']).order_by('-finish_date', '-id')[:100]
-    else: orders = ProductionOrder.objects.none()
+    else:
+        orders = ProductionOrder.objects.none()
     return render(request, 'manufacturing/my_production_log.html', {'orders': orders, 'is_manager': is_manager})
+
 
 @login_required
 def my_qc_log(request):
     emp = getattr(request.user, 'employee', None)
-    is_manager = request.user.is_superuser or (emp and emp.business_rank and emp.business_rank.lower() in ['manager', 'director', 'executive'])
+    user_groups = list(request.user.groups.values_list('name', flat=True))
+    dept_name = emp.department.name if (emp and emp.department) else ''
+    is_manager = (
+        request.user.is_superuser
+        or any(g in user_groups for g in ['Manager_Team', 'Executive', 'Control_Team', 'Planner_Team'])
+        or ('วางแผน' in dept_name or 'ควบคุม' in dept_name)
+        or ('Supervisor_Team' in user_groups and 'QC_Team' in user_groups)
+        or (emp and emp.business_rank and emp.business_rank.lower() in ['manager', 'director', 'executive'])
+    )
 
-    if is_manager: qc_logs = QCInspectionLog.objects.select_related('production_order', 'production_order__product', 'inspector').all().order_by('-inspected_at')[:100]
-    else: qc_logs = QCInspectionLog.objects.select_related('production_order', 'production_order__product', 'inspector').filter(inspector=emp).order_by('-inspected_at')[:100]
+    if is_manager:
+        qc_logs = QCInspectionLog.objects.select_related('production_order', 'production_order__product', 'inspector').all().order_by('-inspected_at')[:100]
+    else:
+        qc_logs = QCInspectionLog.objects.select_related('production_order', 'production_order__product', 'inspector').filter(inspector=emp).order_by('-inspected_at')[:100]
     return render(request, 'manufacturing/my_qc_log.html', {'qc_logs': qc_logs, 'is_manager': is_manager})
+
 
 # ==========================================
 # 🌟 ระบบรับค่าทาง AJAX
@@ -986,6 +1116,7 @@ def ajax_add_branch(request):
             return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name})
     return JsonResponse({'success': False})
 
+
 @login_required
 def ajax_add_salesperson(request):
     if request.method == 'POST':
@@ -997,6 +1128,7 @@ def ajax_add_salesperson(request):
             return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name, 'branch_id': obj.branch.id})
     return JsonResponse({'success': False})
 
+
 @login_required
 def ajax_add_prod_status(request):
     if request.method == 'POST':
@@ -1006,6 +1138,7 @@ def ajax_add_prod_status(request):
             obj, _ = ProductionStatus.objects.get_or_create(name=name, defaults={'sequence': 99})
             return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name})
     return JsonResponse({'success': False})
+
 
 @login_required
 def ajax_add_prod_team(request):
@@ -1017,6 +1150,7 @@ def ajax_add_prod_team(request):
             return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name})
     return JsonResponse({'success': False})
 
+
 @login_required
 def ajax_add_delivery_status(request):
     if request.method == 'POST':
@@ -1026,6 +1160,7 @@ def ajax_add_delivery_status(request):
             obj, _ = DeliveryStatus.objects.get_or_create(name=name)
             return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name})
     return JsonResponse({'success': False})
+
 
 @login_required
 def ajax_get_fg_by_category(request):

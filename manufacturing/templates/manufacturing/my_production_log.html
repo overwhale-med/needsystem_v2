@@ -1,39 +1,66 @@
 {% extends 'core/base.html' %}
 {% block content %}
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
 <div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-history text-warning me-2"></i> ประวัติการทำงานของทีมฉัน</h4>
-            <p class="text-muted small mb-0">รายการใบสั่งผลิตที่ดำเนินการเสร็จสิ้น (ทีม: <strong class="text-warning text-darken">{{ user.employee.production_team.name|default:"ไม่ระบุทีม" }}</strong>)</p>
+            <h3 class="fw-bold mb-1 text-dark">
+                <i class="fas fa-history text-warning me-2"></i>
+                {% if is_manager %}ประวัติงานผลิตที่เสร็จสมบูรณ์ทั้งหมด (Master Production Log){% else %}ประวัติการทำงานของทีมฉัน{% endif %}
+            </h3>
+            <p class="text-muted small mb-0">
+                {% if is_manager %}
+                    รายการใบสั่งผลิตที่ดำเนินการผลิตและผ่าน QC เรียบร้อยแล้วทุกทีมช่าง
+                {% else %}
+                    รายการใบสั่งผลิตที่ดำเนินการเสร็จสิ้น (ทีม: <strong class="text-dark">{{ request.user.employee.production_team.name|default:"ไม่ระบุทีม" }}</strong>)
+                {% endif %}
+            </p>
         </div>
-        <div>
-            <a href="{% url 'production_head_board' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm bg-white">
-                <i class="fas fa-arrow-left me-1"></i> กลับกระดานช่าง
+
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'production_head_board' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-hammer me-1 text-warning"></i> กลับกระดานฝ่ายผลิต
             </a>
+            {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name or request.user.is_superuser or "Executive" in ugroups or "Manager_Team" in ugroups %}
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+            </a>
+            {% endif %}
         </div>
     </div>
 
-    <div class="card border-0 shadow-sm rounded-4">
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="text-secondary small text-uppercase bg-light">
                     <tr>
                         <th class="ps-4 py-3 fw-bold">เลขที่ JOB</th>
                         <th class="py-3 fw-bold">ลูกค้า / แบบบ้าน</th>
+                        <th class="py-3 fw-bold">ทีมช่างผู้ผลิต</th>
                         <th class="py-3 fw-bold">วันที่เริ่ม - วันที่เสร็จ</th>
                         <th class="text-center py-3 fw-bold">สถิติตีกลับ (Rework)</th>
-                        <th class="text-center py-3 fw-bold">แฟ้มผลงาน</th>
+                        <th class="text-center py-3 fw-bold pe-4">แฟ้มผลงาน</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for order in orders %}
                     <tr>
                         <td class="ps-4 py-3">
-                            <span class="badge bg-primary fs-6 shadow-sm">{{ order.code }}</span>
+                            <span class="badge bg-dark fs-6 shadow-sm">{{ order.code }}</span>
                         </td>
                         <td>
                             <div class="fw-bold text-dark">{{ order.customer_name|default:"-" }}</div>
                             <div class="text-muted small"><i class="fas fa-home me-1 opacity-50"></i>{{ order.product.name }}</div>
+                        </td>
+                        <td>
+                            <span class="badge bg-warning text-dark"><i class="fas fa-hard-hat me-1"></i>{{ order.production_team.name|default:"ไม่ระบุทีม" }}</span>
                         </td>
                         <td>
                             <div class="text-dark small"><i class="far fa-calendar-alt text-secondary me-1"></i>เริ่ม: {{ order.start_date|date:"d/m/Y" }}</div>
@@ -41,20 +68,20 @@
                         </td>
                         <td class="text-center">
                             {% if order.rework_count > 0 %}
-                                <span class="badge bg-danger rounded-pill"><i class="fas fa-redo me-1"></i> {{ order.rework_count }} ครั้ง</span>
+                                <span class="badge bg-danger rounded-pill px-3"><i class="fas fa-redo me-1"></i> {{ order.rework_count }} ครั้ง</span>
                             {% else %}
-                                <span class="badge bg-success rounded-pill"><i class="fas fa-check me-1"></i> ผ่านฉลุย</span>
+                                <span class="badge bg-success rounded-pill px-3"><i class="fas fa-check me-1"></i> ผ่านฉลุย</span>
                             {% endif %}
                         </td>
-                        <td class="text-center">
-                            <a href="{% url 'media_hub' order.id %}" target="_blank" class="btn btn-outline-primary rounded-pill fw-bold px-3 shadow-sm" style="font-size: 0.8rem;">
+                        <td class="text-center pe-4">
+                            <a href="{% url 'media_hub' order.id %}" class="btn btn-outline-primary rounded-pill fw-bold px-3 shadow-sm" style="font-size: 0.8rem;">
                                 <i class="fas fa-photo-video me-1"></i> เปิดแฟ้ม
                             </a>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="5" class="text-center py-5 opacity-50">
+                        <td colspan="6" class="text-center py-5 opacity-50">
                             <i class="fas fa-clipboard-check fa-3x text-muted mb-3"></i>
                             <h6 class="text-muted">ยังไม่มีประวัติการทำงานที่เสร็จสิ้น</h6>
                         </td>
@@ -64,5 +91,6 @@
             </table>
         </div>
     </div>
+    {% endwith %}
 </div>
 {% endblock %}

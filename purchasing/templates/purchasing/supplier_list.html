@@ -1,73 +1,86 @@
 {% extends 'core/base.html' %}
 {% block content %}
-<div class="container py-4">
-    <div class="d-flex justify-content-between align-items-end mb-4 border-bottom pb-3">
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
+    .sup-card { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+    .sup-card:hover { transform: translateY(-4px); box-shadow: 0 10px 20px rgba(0,0,0,0.08) !important; }
+</style>
+
+<div class="container-fluid py-4 px-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 border-bottom pb-3 gap-2">
         <div>
-            <h3 class="fw-bold text-dark mb-1"><i class="fas fa-address-book text-warning me-2"></i>ทำเนียบซัพพลายเออร์</h3>
-            <p class="text-muted small mb-0">ค้นหาและจัดการข้อมูลผู้ขายทั้งหมดในระบบ</p>
+            <h3 class="fw-bold text-dark mb-1"><i class="fas fa-address-book text-warning me-2"></i>ทำเนียบร้านค้าซัพพลายเออร์ (Suppliers Directory)</h3>
+            <p class="text-muted small mb-0">ค้นหาข้อมูลผู้ขาย เบอร์ติดต่อ เครดิตเทอม และประวัติราคาวัตถุดิบในระบบ</p>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'po_list' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-file-invoice-dollar me-1"></i> รายการใบสั่งซื้อ (PO)
+            </a>
+            {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name %}
+                <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+                </a>
+            {% elif "Inventory_Team" in ugroups or "Inventory" in ugroups or "คลัง" in dept_name or "สโตร์" in dept_name %}
+                <a href="{% url 'inventory_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์คลังสินค้า
+                </a>
+            {% else %}
+                <a href="/manufacturing/purchasing/dashboard/" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับกระดานจัดซื้อ
+                </a>
+            {% endif %}
         </div>
     </div>
+    {% endwith %}
 
     <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white p-3">
         <form method="GET" class="row g-2 align-items-center">
-            
-            <div class="col-md-5">
-                <input type="text" name="q" class="form-control form-control-sm shadow-none bg-light" value="{{ query }}" placeholder="ค้นหาชื่อร้าน, รหัส, ชื่อเซลส์, หรือเบอร์โทร...">
+            <div class="{% if query %}col-md-9{% else %}col-md-10{% endif %}">
+                <input type="text" name="q" class="form-control form-control-sm rounded-pill px-3 bg-light" value="{{ query }}" placeholder="🔍 ค้นหาชื่อร้าน, รหัสร้าน, ชื่อเซลส์ผู้ติดต่อ, หรือเบอร์โทร...">
             </div>
 
-            <div class="col-md-3">
-                <select name="category" class="form-select form-select-sm shadow-none bg-light border-0">
-                    <option value="">-- กรองด้วยหมวดหมู่สินค้า --</option>
-                    {% for cat in categories %}
-                        <option value="{{ cat.id }}" {% if selected_cat == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
-                    {% endfor %}
-                </select>
+            <div class="{% if query %}col-md-3{% else %}col-md-2{% endif %} d-flex gap-2">
+                <button type="submit" class="btn btn-warning btn-sm rounded-pill fw-bold shadow-sm text-dark flex-grow-1">
+                    <i class="fas fa-search me-1"></i> ค้นหา
+                </button>
+                {% if query %}
+                <a href="{% url 'supplier_list' %}" class="btn btn-outline-secondary btn-sm rounded-pill fw-bold px-3">
+                    ล้างค่า
+                </a>
+                {% endif %}
             </div>
-
-            <div class="col-md-3">
-                <select name="rm_category" class="form-select form-select-sm shadow-none bg-light border-0">
-                    <option value="">-- กรองด้วยแผนกวัตถุดิบ --</option>
-                    {% for rm_cat in rm_categories %}
-                        <option value="{{ rm_cat.id }}" {% if selected_rm_cat == rm_cat.id|stringformat:"s" %}selected{% endif %}>{{ rm_cat.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            <div class="col-md-1 d-grid">
-                <button type="submit" class="btn btn-warning btn-sm rounded-pill fw-bold shadow-sm text-dark"><i class="fas fa-search me-1"></i> ค้นหา</button>
-            </div>
-
-            {% if query or selected_cat or selected_rm_cat %}
-            <div class="col-12 mt-2">
-                <a href="{% url 'supplier_list' %}" class="text-danger small text-decoration-none"><i class="fas fa-times-circle me-1"></i>ล้างการค้นหาทั้งหมด</a>
-            </div>
-            {% endif %}
-
         </form>
     </div>
 
-    <div class="row g-4">
+    <div class="row g-3">
         {% for sup in suppliers %}
-        <div class="col-md-6 col-lg-4">
-            <div class="card shadow-sm border-light h-100 rounded-4 overflow-hidden">
-                <div class="bg-warning bg-opacity-10 py-2 px-3 border-bottom border-warning border-opacity-25 d-flex justify-content-between">
-                    <span class="badge bg-warning text-dark rounded-pill">{{ sup.code }}</span>
+        <div class="col-md-6 col-lg-4 col-xl-3">
+            <div class="card sup-card shadow-sm border-0 h-100 rounded-4 overflow-hidden bg-white">
+                <div class="bg-warning bg-opacity-10 py-2 px-3 border-bottom border-warning border-opacity-25 d-flex justify-content-between align-items-center">
+                    <span class="badge bg-warning text-dark rounded-pill">{{ sup.code|default:"SUP" }}</span>
+                    <small class="text-muted fw-bold">เครดิต {{ sup.credit_term|default:0 }} วัน</small>
                 </div>
-                <div class="card-body p-4">
+                <div class="card-body p-4 d-flex flex-column">
                     <h5 class="fw-bold text-dark mb-3">{{ sup.name }}</h5>
-                    <div class="mb-2 text-muted small"><i class="fas fa-user-tie me-2 text-primary"></i>ผู้ติดต่อ: <strong>{{ sup.contact_name|default:"-" }}</strong></div>
-                    <div class="mb-3 text-muted small"><i class="fas fa-phone-alt me-2 text-success"></i>เบอร์โทร: <strong>{{ sup.phone|default:"-" }}</strong></div>
-                    
-                    <a href="{% url 'supplier_detail' sup.id %}" class="btn btn-outline-warning text-dark w-100 rounded-pill fw-bold btn-sm mt-2">
-                        <i class="fas fa-search-plus me-1"></i> ดูโปรไฟล์เชิงลึก
+                    <div class="mb-2 text-muted small"><i class="fas fa-user-tie me-2 text-primary"></i>ผู้ติดต่อ: <strong class="text-dark">{{ sup.contact_name|default:"-" }}</strong></div>
+                    <div class="mb-3 text-muted small"><i class="fas fa-phone-alt me-2 text-success"></i>เบอร์โทร: <strong class="text-dark">{{ sup.phone|default:"-" }}</strong></div>
+
+                    <a href="{% url 'supplier_detail' sup.id %}" class="btn btn-outline-dark w-100 rounded-pill fw-bold btn-sm mt-auto">
+                        <i class="fas fa-search-plus me-1 text-warning"></i> ดูแคตตาล็อก & ประวัติราคา
                     </a>
                 </div>
             </div>
         </div>
         {% empty %}
-        <div class="col-12 text-center text-muted py-5">
-            <i class="fas fa-box-open fa-3x mb-3 opacity-25"></i>
-            <p>ไม่พบข้อมูลซัพพลายเออร์ที่ค้นหา</p>
+        <div class="col-12 text-center text-muted py-5 bg-white rounded-4 shadow-sm">
+            <i class="fas fa-store-slash fa-3x mb-3 opacity-25"></i>
+            <p class="fw-bold mb-0">ไม่พบข้อมูลร้านค้าซัพพลายเออร์ที่ค้นหา</p>
         </div>
         {% endfor %}
     </div>
