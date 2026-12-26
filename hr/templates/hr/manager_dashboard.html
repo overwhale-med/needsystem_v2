@@ -2,74 +2,112 @@
 {% load humanize %}
 
 {% block content %}
-<div class="container py-5">
-    
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h2 class="fw-bold mb-0 text-dark"><i class="fas fa-user-tie me-2"></i>Manager Dashboard</h2>
-            <p class="text-muted">ระบบจัดการและอนุมัติใบลา</p>
-        </div>
-        <a href="{% url 'employee_dashboard' %}" class="btn btn-outline-secondary rounded-pill">
-            <i class="fas fa-arrow-left me-2"></i>กลับหน้าส่วนตัว
-        </a>
-    </div>
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและผู้จัดการแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
 
-    <div class="card border-0 shadow-sm rounded-4 mb-5">
-        <div class="card-header bg-primary text-white p-4 rounded-top-4 border-0 d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 fw-bold"><i class="fas fa-clock me-2"></i>รายการรอพิจารณา ({{ pending_leaves.count }})</h5>
+<div class="container py-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h3 class="fw-bold mb-1 text-dark">
+                <i class="fas fa-user-check text-primary me-2"></i>ศูนย์พิจารณาและอนุมัติใบลา (Leave Approval)
+            </h3>
+            <p class="text-muted small mb-0">ตรวจสอบคำขอลางานของพนักงานในสังกัดและดูประวัติการพิจารณาอนุมัติล่าสุด</p>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            {% if request.user.is_superuser or "HR_Team" in ugroups %}
+            <a href="{% url 'hr_executive_dashboard' %}" class="btn btn-outline-primary rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-chart-line me-1"></i> ศูนย์ HR Analytics
+            </a>
+            {% endif %}
+            <a href="{% url 'employee_dashboard' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-id-badge me-1 text-primary"></i> หน้าข้อมูลส่วนตัว
+            </a>
+            <a href="{% url 'dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับกระดานทำงานหลัก
+            </a>
+        </div>
+    </div>
+    {% endwith %}
+
+    <!-- ตารางรายการใบลารอพิจารณา -->
+    <div class="card border-0 shadow-sm rounded-4 mb-5 overflow-hidden bg-white">
+        <div class="card-header bg-primary text-white py-3 px-4 border-0 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fw-bold"><i class="fas fa-clock me-2"></i>รายการใบลารอพิจารณา ({{ pending_leaves.count }} รายการ)</h6>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
-                    <thead class="bg-light">
+                    <thead class="bg-light text-secondary small text-uppercase">
                         <tr>
-                            <th class="ps-4 py-3">พนักงาน</th>
-                            <th>ประเภท</th>
-                            <th>วันที่ลา</th>
-                            <th>เหตุผล</th>
-                            <th class="text-center">จัดการ</th>
+                            <th class="ps-4 py-3">พนักงาน / สังกัด</th>
+                            <th class="py-3">ประเภทการลา</th>
+                            <th class="py-3">ช่วงวันที่ลา</th>
+                            <th class="py-3">เหตุผลการลา</th>
+                            <th class="text-center pe-4 py-3">การอนุมัติ</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for leave in pending_leaves %}
                         <tr>
-                            <td class="ps-4">
+                            <td class="ps-4 py-3">
                                 <div class="d-flex align-items-center">
                                     {% if leave.employee.photo %}
-                                        <img src="{{ leave.employee.photo.url }}" class="rounded-circle me-3" width="40" height="40" style="object-fit:cover;">
+                                        <img src="{{ leave.employee.photo.url }}" class="rounded-circle me-3 border shadow-sm" width="42" height="42" style="object-fit:cover;">
                                     {% else %}
-                                        <div class="rounded-circle bg-secondary text-white d-flex align-items-center justify-content-center me-3" style="width:40px; height:40px;">
+                                        <div class="rounded-circle bg-secondary text-white d-flex align-items-center justify-content-center me-3 fw-bold shadow-sm" style="width:42px; height:42px;">
                                             {{ leave.employee.first_name|slice:":1" }}
                                         </div>
                                     {% endif %}
                                     <div>
-                                        <div class="fw-bold">{{ leave.employee.first_name }} {{ leave.employee.last_name }}</div>
-                                        <small class="text-muted">{{ leave.employee.position }}</small>
+                                        <div class="fw-bold text-dark">
+                                            {{ leave.employee.first_name }} {{ leave.employee.last_name|default:"" }}{% if leave.employee.nickname %} ({{ leave.employee.nickname }}){% endif %}
+                                        </div>
+                                        <small class="text-muted">
+                                            {{ leave.employee.position.title|default:"-" }} | {{ leave.employee.department.name|default:"ไม่ระบุแผนก" }}
+                                        </small>
                                     </div>
                                 </div>
                             </td>
                             <td>
-                                <span class="badge bg-info text-dark">{{ leave.get_leave_type_display }}</span>
+                                <span class="badge bg-info bg-opacity-10 text-dark border border-info rounded-pill px-3 py-1">
+                                    {{ leave.get_leave_type_display }}
+                                </span>
                             </td>
                             <td>
-                                <div class="fw-bold">{{ leave.start_date|date:"d M Y" }}</div>
-                                <small class="text-muted">ถึง {{ leave.end_date|date:"d M Y" }}</small>
+                                <div class="fw-bold text-dark">{{ leave.start_date|date:"d/m/Y" }}</div>
+                                {% if leave.end_date and leave.end_date != leave.start_date %}
+                                    <small class="text-muted">ถึง {{ leave.end_date|date:"d/m/Y" }}</small>
+                                {% else %}
+                                    <small class="text-muted">(ลา 1 วัน)</small>
+                                {% endif %}
                             </td>
-                            <td class="text-muted" style="max-width: 250px;">{{ leave.reason }}</td>
-                            <td class="text-center">
-                                <a href="{% url 'approve_leave' leave.id %}" class="btn btn-success btn-sm rounded-circle shadow-sm mx-1" title="อนุมัติ">
-                                    <i class="fas fa-check"></i>
-                                </a>
-                                <a href="{% url 'reject_leave' leave.id %}" class="btn btn-danger btn-sm rounded-circle shadow-sm mx-1" title="ไม่อนุมัติ" onclick="return confirm('ยืนยันไม่อนุมัติใบลา?');">
-                                    <i class="fas fa-times"></i>
-                                </a>
+                            <td class="text-dark small" style="max-width: 260px;">{{ leave.reason|default:"-" }}</td>
+                            <td class="text-center pe-4">
+                                <div class="d-flex justify-content-center gap-2">
+                                    <a href="{% url 'approve_leave' leave.id %}"
+                                       class="btn btn-success btn-sm rounded-pill px-3 fw-bold shadow-sm"
+                                       onclick="return confirm('ยืนยันอนุมัติใบลาของ {{ leave.employee.first_name }} ใช่หรือไม่?');">
+                                        <i class="fas fa-check me-1"></i> อนุมัติ
+                                    </a>
+                                    <a href="{% url 'reject_leave' leave.id %}"
+                                       class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold bg-white shadow-sm"
+                                       onclick="return confirm('ยืนยันไม่อนุมัติใบลาของ {{ leave.employee.first_name }} ใช่หรือไม่?');">
+                                        <i class="fas fa-times me-1"></i> ไม่อนุมัติ
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                         {% empty %}
                         <tr>
                             <td colspan="5" class="text-center py-5 text-muted">
-                                <i class="fas fa-clipboard-check fa-3x mb-3 text-success opacity-50"></i>
-                                <br>เยี่ยมมาก! ไม่มีรายการค้างอนุมัติ
+                                <i class="fas fa-clipboard-check fa-3x mb-3 text-success opacity-25"></i>
+                                <br><span class="fw-bold">ยอดเยี่ยม! ไม่มีรายการใบลาค้างพิจารณาในขณะนี้</span>
                             </td>
                         </tr>
                         {% endfor %}
@@ -79,43 +117,64 @@
         </div>
     </div>
 
-    <h5 class="fw-bold text-muted mb-3"><i class="fas fa-history me-2"></i>ประวัติการอนุมัติล่าสุด</h5>
-    <div class="card border-0 shadow-sm rounded-4">
-        <div class="card-body p-0">
-            <table class="table table-sm align-middle mb-0">
-                <thead class="table-light">
+    <!-- ตารางประวัติการอนุมัติล่าสุด -->
+    <h6 class="fw-bold text-secondary mb-3"><i class="fas fa-history me-2"></i>ประวัติการพิจารณาใบลาล่าสุด</h6>
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light text-secondary small text-uppercase">
                     <tr>
-                        <th class="ps-4">พนักงาน</th>
-                        <th>วันที่ลา</th>
-                        <th>สถานะ</th>
-                        <th>อนุมัติโดย</th>
-                        <th>เมื่อ</th>
+                        <th class="ps-4 py-3">พนักงาน</th>
+                        <th class="py-3">ประเภท</th>
+                        <th class="py-3">ช่วงวันที่ลา</th>
+                        <th class="py-3 text-center">ผลการพิจารณา</th>
+                        <th class="py-3">ผู้พิจารณา</th>
+                        <th class="pe-4 py-3 text-end">เวลาที่บันทึก</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for leave in history_leaves %}
                     <tr>
-                        <td class="ps-4 fw-bold">{{ leave.employee.first_name }}</td>
-                        <td>{{ leave.start_date|date:"d/m/Y" }}</td>
-                        <td>
+                        <td class="ps-4 fw-bold text-dark">
+                            {{ leave.employee.first_name }} {{ leave.employee.last_name|default:"" }}
+                        </td>
+                        <td class="small text-muted">{{ leave.get_leave_type_display }}</td>
+                        <td class="small fw-bold text-dark">
+                            {{ leave.start_date|date:"d/m/Y" }}
+                            {% if leave.end_date and leave.end_date != leave.start_date %} – {{ leave.end_date|date:"d/m/Y" }}{% endif %}
+                        </td>
+                        <td class="text-center">
                             {% if leave.status == 'approved' %}
-                                <span class="badge bg-success-subtle text-success">อนุมัติ</span>
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">อนุมัติแล้ว</span>
                             {% else %}
-                                <span class="badge bg-danger-subtle text-danger">ไม่อนุมัติ</span>
+                                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill px-3">ไม่อนุมัติ</span>
                             {% endif %}
                         </td>
-                        <td>{{ leave.approved_by.first_name }}</td>
-                        <td class="text-muted small">{{ leave.approved_date|timesince }} ที่แล้ว</td>
+                        <td class="small">
+                            {% if leave.approved_by and leave.approved_by.employee %}
+                                {{ leave.approved_by.employee.first_name }}{% if leave.approved_by.employee.nickname %} ({{ leave.approved_by.employee.nickname }}){% endif %}
+                            {% elif leave.approved_by %}
+                                {{ leave.approved_by.first_name|default:leave.approved_by.username }}
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
+                        <td class="pe-4 text-end text-muted small">
+                            {% if leave.approved_date %}
+                                {{ leave.approved_date|date:"d/m/Y H:i" }}
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="5" class="text-center py-3 text-muted">ยังไม่มีประวัติ</td>
+                        <td colspan="6" class="text-center py-4 text-muted small">ยังไม่มีประวัติการพิจารณาใบลา</td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
     </div>
-
 </div>
 {% endblock %}

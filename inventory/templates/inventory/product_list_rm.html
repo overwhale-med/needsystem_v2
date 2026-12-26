@@ -1,41 +1,49 @@
 {% extends 'core/base.html' %}
 {% load humanize %}
-{% load mathfilters %} {% block content %}
+{% load mathfilters %}
+
+{% block content %}
 <style>
-    /* 🌟 สไตล์สำหรับรูปย่อ (Thumbnail) ที่คลิกได้ 🌟 */
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .product-thumbnail {
-        width: 50px;
-        height: 50px;
-        object-fit: cover;
-        border-radius: 8px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        cursor: pointer;
-        border: 1px solid #dee2e6;
-        transition: opacity 0.2s ease, transform 0.2s;
+        width: 50px; height: 50px; object-fit: cover; border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1); cursor: pointer;
+        border: 1px solid #dee2e6; transition: opacity 0.2s ease, transform 0.2s;
     }
-    .product-thumbnail:hover {
-        opacity: 0.8;
-        transform: scale(1.05);
-    }
+    .product-thumbnail:hover { opacity: 0.8; transform: scale(1.05); }
 </style>
 
 <div class="container-fluid py-4 px-4">
     <!-- 🌟 ส่วนหัว (Header) 🌟 -->
-    <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
             <h3 class="fw-bold text-dark mb-1"><i class="fas fa-boxes text-info me-2"></i>{{ title }}</h3>
             <p class="text-muted mb-0">รายการวัตถุดิบและอุปกรณ์สำหรับประกอบบ้านน็อคดาวน์</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
+            {% if can_manage_master_products %}
             <a href="{% url 'product_create' %}?type={{ p_type }}" class="btn btn-info text-white rounded-pill px-4 fw-bold shadow-sm">
-                <i class="fas fa-plus-circle me-1"></i> เพิ่มรายการใหม่
+                <i class="fas fa-plus-circle me-1"></i> เพิ่มวัตถุดิบใหม่
             </a>
+            <a href="{% url 'inventory_tools' %}" class="btn btn-outline-success rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-file-excel me-1"></i> นำเข้า Excel / รูปภาพ
+            </a>
+            {% endif %}
             <a href="{% url 'print_stock_count_sheet' %}?type={{ p_type }}&q={{ search_query }}&rm_category={{ selected_rm_cat }}&stock_status={{ stock_status }}"
-               target="_blank" class="btn btn-outline-primary rounded-pill px-4 fw-bold shadow-sm">
-                <i class="fas fa-print me-1"></i> พิมพ์ใบตรวจนับ
+               target="_blank" class="btn btn-outline-primary rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-print me-1"></i> พิมพ์ใบตรวจนับสต็อก
             </a>
-            <a href="{% url 'inventory_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm">
-                <i class="fas fa-arrow-left me-1"></i> กลับ Dashboard
+            {% if can_return_control %}
+            <a href="{% url 'control_dashboard' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-compass me-1"></i> ศูนย์ควบคุมการผลิต
+            </a>
+            {% endif %}
+            <a href="{% url 'inventory_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์คลังสินค้า
             </a>
         </div>
     </div>
@@ -46,23 +54,22 @@
             <form method="GET" class="d-flex flex-wrap gap-2 w-100 align-items-center">
                 <input type="hidden" name="type" value="{{ p_type }}">
 
-                <div class="input-group border rounded-pill overflow-hidden" style="max-width: 350px;">
+                <div class="input-group border rounded-pill overflow-hidden" style="max-width: 340px;">
                     <span class="input-group-text bg-white border-0 ps-3"><i class="fas fa-search text-muted"></i></span>
-                    <input type="text" name="q" class="form-control border-0 shadow-none" placeholder="ค้นหารหัส / ชื่อสินค้า / แผนก..." value="{{ search_query }}">
+                    <input type="text" name="q" class="form-control border-0 shadow-none" placeholder="ค้นหารหัส / ชื่อวัตถุดิบ / แผนก..." value="{{ search_query }}">
                 </div>
 
-                <select name="rm_category" class="form-select border rounded-pill text-secondary" style="max-width: 250px;">
+                <select name="rm_category" class="form-select border rounded-pill text-secondary" style="max-width: 240px;">
                     <option value="">-- ทุกหมวดหมู่วัตถุดิบ (แผนก) --</option>
                     {% for cat in rm_categories %}
-                        <option value="{{ cat.id }}" {% if selected_rm_cat == cat.id|stringformat:"s" %}selected{% endif %}>
-                            {{ cat.name }}
-                        </option>
+                        <option value="{{ cat.id }}" {% if selected_rm_cat == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
                     {% endfor %}
                 </select>
 
                 <select name="stock_status" class="form-select border rounded-pill text-secondary" style="max-width: 220px;">
-                    <option value="">-- สถานะสินค้าทั้งหมด --</option>
+                    <option value="">-- สถานะสต็อกทั้งหมด --</option>
                     <option value="in_stock" {% if stock_status == 'in_stock' %}selected{% endif %}>✅ มีสินค้า (สต็อก > 0)</option>
+                    <option value="low_stock" {% if stock_status == 'low_stock' %}selected{% endif %}>⚠️ สต็อกน้อย / ต่ำกว่า Min</option>
                     <option value="out_of_stock" {% if stock_status == 'out_of_stock' %}selected{% endif %}>❌ สินค้าหมด (สต็อก = 0)</option>
                 </select>
 
@@ -70,30 +77,32 @@
                     <i class="fas fa-filter me-1"></i> ค้นหา
                 </button>
 
-                <!-- 🌟 [UPDATE] เอาเงื่อนไขซ่อนออก เพื่อให้ปุ่มแสดงตลอดเวลา -->
-                <a href="{% url 'product_list' %}?type={{ p_type }}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm" title="ล้างค่าการค้นหาทั้งหมด">
+                <a href="{% url 'product_list' %}?type={{ p_type }}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm bg-white">
                     <i class="fas fa-sync-alt me-1"></i> ล้างค่า
                 </a>
             </form>
         </div>
     </div>
 
-    <!-- 🌟 ตารางข้อมูล 🌟 -->
+    <!-- 🌟 ตารางข้อมูล (ซ่อนราคาทุนสำหรับ Staff และสงวนปุ่มแก้ไขข้อมูลหลักเฉพาะฝ่ายควบคุมการผลิต) 🌟 -->
     <div class="card border-0 shadow-sm rounded-4 overflow-hidden border-top border-4 border-info bg-white">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
-                <!-- 🌟 [UPDATE] ปรับสัดส่วน Width ใหม่ให้ช่องชื่อรายการกว้างที่สุด 🌟 -->
                 <thead class="bg-light text-secondary small text-uppercase">
                     <tr>
-                        <th width="12%" class="ps-4 py-3">รหัส / สถานะ</th>
-                        <th width="5%" class="text-center py-3">รูปภาพ</th>
-                        <th width="30%" class="py-3">ชื่อรายการ (RM)</th>
-                        <th width="10%" class="py-3">หมวดหมู่</th>
-                        <th class="text-end py-3" width="9%">ราคาทุนเฉลี่ย</th>
-                        <th class="text-center py-3" width="9%">ยอดคงเหลือ</th>
-                        <th class="text-center py-3" width="8%">จุดสั่งซื้อ (Min)</th>
-                        <th class="text-end py-3" width="9%">มูลค่ารวม</th>
-                        <th class="text-center pe-4 py-3" width="8%">จัดการ</th>
+                        <th width="13%" class="ps-4 py-3">รหัส / สถานะ</th>
+                        <th width="6%" class="text-center py-3">รูปภาพ</th>
+                        <th class="py-3">ชื่อรายการวัตถุดิบ (RM)</th>
+                        <th width="14%" class="py-3">หมวดหมู่ / แผนก</th>
+                        {% if can_manage_inventory %}
+                        <th class="text-end py-3" width="10%">ราคาทุน</th>
+                        {% endif %}
+                        <th class="text-center py-3" width="12%">ยอดคงเหลือ</th>
+                        <th class="text-center py-3" width="9%">จุดขั้นต่ำ (Min)</th>
+                        {% if can_manage_inventory %}
+                        <th class="text-end py-3" width="11%">มูลค่ารวม</th>
+                        {% endif %}
+                        <th class="text-center pe-4 py-3" width="10%">เครื่องมือ</th>
                     </tr>
                 </thead>
                 <tbody class="border-top-0">
@@ -114,16 +123,16 @@
                             {% if p.image %}
                                 <img src="{{ p.image.url }}" class="product-thumbnail" alt="{{ p.code }}" title="คลิกเพื่อดูรูปขยาย" data-bs-toggle="modal" data-bs-target="#imageModal-{{ p.id }}">
                             {% else %}
-                                <div class="bg-light text-muted d-flex align-items-center justify-content-center border shadow-sm mx-auto" style="width: 50px; height: 50px; border-radius: 8px;" title="ไม่มีรูปภาพ">
+                                <div class="bg-light text-muted d-flex align-items-center justify-content-center border shadow-sm mx-auto" style="width: 50px; height: 50px; border-radius: 8px;">
                                     <i class="fas fa-image opacity-25"></i>
                                 </div>
                             {% endif %}
                         </td>
 
                         <td>
-                            <div class="fw-bold text-info">{{ p.name }}</div>
+                            <div class="fw-bold text-dark">{{ p.name }}</div>
                         </td>
-                        
+
                         <td>
                             <div class="d-flex flex-column align-items-start gap-1">
                                 {% if p.category %}
@@ -138,7 +147,9 @@
                             </div>
                         </td>
 
-                        <td class="text-end fw-bold text-dark">฿{{ p.cost_price|intcomma }}</td>
+                        {% if can_manage_inventory %}
+                        <td class="text-end fw-bold text-dark">฿{{ p.cost_price|floatformat:2|intcomma }}</td>
+                        {% endif %}
 
                         <td class="text-center">
                             {% if p.stock_qty <= p.min_level %}
@@ -154,20 +165,24 @@
 
                         <td class="text-center text-muted fw-bold">{{ p.min_level|floatformat:2 }}</td>
 
+                        {% if can_manage_inventory %}
                         <td class="text-end fw-bold text-secondary">
                             ฿{{ p.cost_price|mul:p.stock_qty|floatformat:2|intcomma }}
                         </td>
+                        {% endif %}
 
                         <td class="text-center pe-4">
                             <div class="btn-group shadow-sm rounded-3">
                                 <a href="{% url 'product_stock_card' p.id %}" class="btn btn-sm btn-white border text-info" title="ดูสต็อกการ์ด"><i class="fas fa-history"></i></a>
                                 <a href="{% url 'print_barcode' p.id %}" target="_blank" class="btn btn-sm btn-white border text-secondary" title="พิมพ์บาร์โค้ด"><i class="fas fa-barcode"></i></a>
-                                <a href="{% url 'product_update' p.id %}" class="btn btn-sm btn-white border text-primary" title="แก้ไข"><i class="fas fa-edit"></i></a>
+                                {% if can_manage_master_products %}
+                                <a href="{% url 'product_update' p.id %}" class="btn btn-sm btn-white border text-primary" title="แก้ไขข้อมูลหลัก (เฉพาะฝ่ายควบคุมการผลิต)"><i class="fas fa-edit"></i></a>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="9" class="text-center py-5 text-muted"><h4><i class="fas fa-box-open mb-3 opacity-25 fa-2x"></i></h4> ไม่พบรายการข้อมูล</td></tr>
+                    <tr><td colspan="9" class="text-center py-5 text-muted"><i class="fas fa-box-open mb-3 opacity-25 fa-3x"></i><br>ไม่พบรายการวัตถุดิบ</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -180,9 +195,7 @@
                     {% if page_obj.has_previous %}
                     <li class="page-item"><a class="page-link border-0 text-muted" href="?type={{ p_type }}&page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_rm_cat %}&rm_category={{ selected_rm_cat }}{% endif %}{% if stock_status %}&stock_status={{ stock_status }}{% endif %}"><i class="fas fa-chevron-left"></i></a></li>
                     {% endif %}
-
                     <li class="page-item disabled"><span class="page-link border-0 text-dark fw-bold px-3">หน้า {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
-
                     {% if page_obj.has_next %}
                     <li class="page-item"><a class="page-link border-0 text-muted" href="?type={{ p_type }}&page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_rm_cat %}&rm_category={{ selected_rm_cat }}{% endif %}{% if stock_status %}&stock_status={{ stock_status }}{% endif %}"><i class="fas fa-chevron-right"></i></a></li>
                     {% endif %}
@@ -193,17 +206,16 @@
     </div>
 </div>
 
-<!-- 🌟 ชุดโค้ด Modal สำหรับแสดงรูปภาพขนาดใหญ่ 🌟 -->
 {% for p in page_obj %}
     {% if p.image %}
     <div class="modal fade" id="imageModal-{{ p.id }}" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content bg-transparent border-0 shadow-none">
                 <div class="modal-header border-0 justify-content-end p-0 mb-2">
-                    <button type="button" class="btn-close btn-close-white fs-5" data-bs-dismiss="modal" aria-label="Close" style="filter: invert(1) grayscale(100%) brightness(200%);"></button>
+                    <button type="button" class="btn-close btn-close-white fs-5" data-bs-dismiss="modal" style="filter: invert(1) grayscale(100%) brightness(200%);"></button>
                 </div>
                 <div class="modal-body text-center p-0">
-                    <img src="{{ p.image.url }}" class="img-fluid rounded-3 shadow-lg" style="max-height: 85vh; object-fit: contain; background-color: rgba(255,255,255,0.9);">
+                    <img src="{{ p.image.url }}" class="img-fluid rounded-3 shadow-lg" style="max-height: 85vh; object-fit: contain; background-color: rgba(255,255,255,0.95);">
                 </div>
             </div>
         </div>

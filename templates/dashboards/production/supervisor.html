@@ -4,12 +4,11 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
 <style>
-    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนสำหรับโฟร์แมน (แต่เปิดให้ผู้บริหาร) */
-    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all.0.name %}
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     .navbar-nav { display: none !important; }
     {% endif %}
 
-    /* 🌟 ตั้งค่าให้กระดานเลื่อนได้เฉพาะการ์ดด้านใน ส่วนหัวอยู่คงที่ 🌟 */
     @media (min-width: 992px) {
         .kanban-column { height: calc(100vh - 280px); overflow-y: auto; }
     }
@@ -20,7 +19,6 @@
     .kanban-card { transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; border-left: 4px solid transparent; }
     .kanban-card:hover { transform: translateY(-3px); box-shadow: 0 .5rem 1rem rgba(0,0,0,.15)!important; border-left: 4px solid #0d6efd; }
 
-    /* แต่ง Scrollbar */
     .kanban-board::-webkit-scrollbar { height: 8px; }
     .kanban-board::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
     .kanban-column::-webkit-scrollbar { width: 6px; }
@@ -34,18 +32,21 @@
 
 <div class="container-fluid py-4 px-4">
     <!-- 🌟 Header -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
             <h3 class="fw-bold text-dark mb-1"><i class="fas fa-hammer text-warning me-2"></i>ศูนย์ควบคุมแผนกผลิต (Production Supervisor)</h3>
             <p class="text-muted small mb-0">คอยจัดการคิวงานช่าง ตรวจสอบความล่าช้า และแก้ไขงานตีกลับ</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'service_board' %}" class="btn btn-outline-danger rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-tools me-1"></i> คิวงานแจ้งซ่อม
+            </a>
             <a href="{% url 'my_production_log' %}" class="btn btn-warning rounded-pill px-4 fw-bold shadow-sm text-dark">
                 <i class="fas fa-history me-1"></i> ประวัติการทำงาน
             </a>
-            {% if is_manager %}
-            <a href="{% url 'control_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold shadow-sm bg-white">
-                <i class="fas fa-arrow-left me-1"></i> กลับหอคอยควบคุม
+            {% if can_return_control or is_manager %}
+            <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
             </a>
             {% endif %}
         </div>
@@ -55,20 +56,20 @@
     <div class="card border-0 shadow-sm rounded-4 bg-white mb-4">
         <div class="card-body p-3 bg-light border-bottom rounded-top-4">
             <form method="GET" class="row g-2 align-items-center">
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <input type="text" name="q" class="form-control form-control-sm rounded-pill px-3" placeholder="🔍 ค้นหาเลข JOB, ลูกค้า, สินค้า..." value="{{ search_q }}">
-                 </div>
-                <div class="col-md-2">
+                </div>
+                <div class="col-md-3">
                     <select name="branch" class="form-select form-select-sm rounded-pill px-3">
                         <option value="">-- ทุกฐานผลิต (Factory) --</option>
                         {% for b in branches %}
                             <option value="{{ b.id }}" {% if search_branch == b.id|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
                         {% endfor %}
                     </select>
-                 </div>
-                <div class="col-md-2">
-                    {% if is_manager %}
-                        <!-- สำหรับผู้จัดการ: โชว์ Dropdown เลือกได้ทุกทีม -->
+                </div>
+                <div class="col-md-3">
+                    {% if is_manager or can_return_control %}
+                        <!-- สำหรับผู้จัดการ และ แผนกวางแผน/ควบคุม: โชว์ Dropdown เลือกดูได้ทุกทีมผลิต -->
                         <select name="team" class="form-select form-select-sm rounded-pill px-3">
                             <option value="">-- ทุกทีมผลิต (Team) --</option>
                             {% for t in teams %}
@@ -76,7 +77,7 @@
                             {% endfor %}
                         </select>
                     {% else %}
-                        <!-- สำหรับหัวหน้าช่าง: ล็อกตายตัวเป็นป้ายชื่อทีมตัวเอง -->
+                        <!-- สำหรับโฟร์แมน/หัวหน้าช่างประจำทีม: ล็อกตายตัวเป็นป้ายชื่อทีมตัวเอง -->
                         <div class="form-control form-control-sm rounded-pill px-3 bg-white text-muted border-0 shadow-sm d-flex align-items-center">
                             <i class="fas fa-lock text-warning me-2"></i>
                             {% if teams %}
@@ -87,9 +88,12 @@
                             {% endif %}
                         </div>
                     {% endif %}
-                 </div>
-                <div class="col-md-1">
-                    <button type="submit" class="btn btn-sm btn-dark rounded-pill w-100 fw-bold shadow-sm"><i class="fas fa-filter"></i> กรอง</button>
+                </div>
+                <div class="col-md-2 d-flex gap-1">
+                    <button type="submit" class="btn btn-sm btn-dark rounded-pill flex-grow-1 fw-bold shadow-sm"><i class="fas fa-filter"></i> กรอง</button>
+                    {% if search_q or search_branch or search_team %}
+                    <a href="{% url 'production_head_board' %}" class="btn btn-sm btn-outline-danger rounded-circle d-flex align-items-center justify-content-center bg-white" style="width: 31px; height: 31px;" title="ล้างค่า"><i class="fas fa-redo-alt"></i></a>
+                    {% endif %}
                 </div>
             </form>
         </div>
@@ -252,7 +256,7 @@
             <div class="card bg-light border-0 shadow-sm rounded-4 h-100">
                 <div class="card-header bg-white border-0 py-3 rounded-top-4 d-flex justify-content-between align-items-center shadow-sm" style="z-index: 10;">
                     <h6 class="fw-bold m-0 text-danger" style="font-size: 0.9rem;"><i class="fas fa-exclamation-triangle text-danger me-2"></i>4. งานแจ้งซ่อมจาก QC<br><small class="text-muted d-block mt-1">รีบแก้ไขและส่งตรวจใหม่</small></h6>
-                    <span class="badge bg-danger rounded-pill animate__animated animate__pulse animate__infinite">{{ col4_rework|length }}</span>
+                    <span class="badge bg-danger rounded-pill">{{ col4_rework|length }}</span>
                 </div>
                 <div class="card-body p-3 kanban-column">
                     {% for order in col4_rework %}
@@ -300,24 +304,23 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 border-0 shadow-lg">
                 <div class="modal-header bg-warning border-0 py-3">
-                     <h5 class="modal-title fw-bold text-dark"><i class="fas fa-edit me-2"></i> อัปเดตความคืบหน้า: <span class="text-primary">{{ order.code }}</span></h5>
-                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <h5 class="modal-title fw-bold text-dark"><i class="fas fa-edit me-2"></i> อัปเดตความคืบหน้า: <span class="text-primary">{{ order.code }}</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
 
                 <div class="modal-body p-4 bg-light">
                     {% if order.status == 'REWORK' and order.qc_logs.last %}
-                        <div class="alert alert-danger bg-white border border-danger border-2 p-3 mb-4 rounded-3 shadow-sm">
+                        <div class="bg-white border border-danger border-2 p-3 mb-4 rounded-3 shadow-sm">
                             <h6 class="fw-bold text-danger mb-2"><i class="fas fa-exclamation-triangle me-1"></i> ไฟล์แนบปัญหาจาก QC (รอบที่ {{ order.rework_count }})</h6>
                             <p class="small text-dark mb-2">{{ order.qc_logs.last.comments|default:"ไม่มีคอมเมนต์" }}</p>
                             <div class="mt-3">
-                                <a href="{% url 'media_hub' order.id %}" target="_blank" class="btn btn-danger w-100 rounded-pill fw-bold shadow-sm border border-white">
+                                <a href="{% url 'media_hub' order.id %}" class="btn btn-danger w-100 rounded-pill fw-bold shadow-sm border border-white">
                                     <i class="fas fa-photo-video me-1"></i> เปิดดูแฟ้มภาพแจ้งซ่อมทั้งหมด
                                 </a>
                             </div>
                         </div>
                     {% endif %}
 
-                    <!-- ฟอร์มติ๊กงานที่เสร็จแล้ว -->
                     <form method="POST" action="{% url 'update_production_board' order.id %}">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="update_progress">
@@ -337,7 +340,6 @@
 
                     <hr class="my-4">
 
-                    <!-- ปุ่มส่งให้ QC -->
                     {% if order.status == 'IN_PROGRESS' or order.status == 'REWORK' %}
                     <form action="{% url 'submit_to_qc' order.id %}" method="POST">
                         {% csrf_token %}
@@ -346,8 +348,8 @@
                         </button>
                     </form>
                     {% else %}
-                        <div class="alert alert-info text-center py-2 mb-0 rounded-pill small fw-bold">
-                            <i class="fas fa-info-circle me-1"></i> สถานะปัจจุบัน: {{ order.get_status_display }}
+                        <div class="bg-info bg-opacity-10 border border-info text-dark text-center py-2 mb-0 rounded-pill small fw-bold">
+                            <i class="fas fa-info-circle me-1 text-info"></i> สถานะปัจจุบัน: {{ order.get_status_display }}
                         </div>
                     {% endif %}
                 </div>
@@ -358,10 +360,9 @@
 
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        // ใช้ Popover อัตโนมัติเมื่อเมาส์ชี้
-        var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'))
-        var popoverList = popoverTriggerList.map(function (popoverTriggerEl) {
-            return new bootstrap.Popover(popoverTriggerEl)
+        var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'));
+        popoverTriggerList.map(function (popoverTriggerEl) {
+            return new bootstrap.Popover(popoverTriggerEl);
         });
     });
 </script>

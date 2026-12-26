@@ -1,10 +1,13 @@
 from django.contrib import admin
+from django.utils import timezone
+from django.utils.html import format_html
 from .models import (
     POSOrder, POSOrderItem, Quotation, QuotationItem,
     UpsaleCategory, UpsaleCatalog, QuotationUpsale,
     CustomerLead, Appointment,
     Invoice, InvoicePayment,
-    CommissionTicket, CommissionClaim # 👈 เพิ่ม 2 ชื่อนี้เข้าไปครับ
+    CommissionTicket, CommissionClaim,
+    QuotationPriceChat, QuotationPriceChatRead
 )
 
 class POSItemInline(admin.TabularInline):
@@ -28,10 +31,27 @@ class QuotationUpsaleInline(admin.TabularInline):
     model = QuotationUpsale
     extra = 1
 
+class QuotationPriceChatInline(admin.TabularInline):
+    model = QuotationPriceChat
+    extra = 0
+    fields = ('created_at_formatted', 'sender_employee', 'sender_role', 'message', 'attachment')
+    readonly_fields = ('created_at_formatted', 'sender_employee', 'sender_role', 'message', 'attachment')
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="วันเวลา")
+    def created_at_formatted(self, obj):
+        if obj.created_at:
+            return timezone.localtime(obj.created_at).strftime('%d/%m/%Y %H:%M')
+        return "-"
+
 @admin.register(Quotation)
 class QuotationAdmin(admin.ModelAdmin):
     list_display = ('code', 'date', 'customer', 'grand_total', 'status')
-    inlines = [QuotationItemInline, QuotationUpsaleInline]
+    search_fields = ('code', 'customer_name', 'customer__name')
+    inlines = [QuotationItemInline, QuotationUpsaleInline, QuotationPriceChatInline]
     list_filter = ('status', 'date')
 
 # 🌟 จัดการหมวดหมู่ Upsale 🌟
@@ -68,7 +88,7 @@ class AppointmentAdmin(admin.ModelAdmin):
     list_per_page = 20
 
 # ==========================================
-# 🌟 [NEW] ระบบจัดการใบเสร็จ / บิลขาย (DLN-...) 🌟
+# 🌟 ระบบจัดการใบเสร็จ / บิลขาย (DLN-...) 🌟
 # ==========================================
 class InvoicePaymentInline(admin.TabularInline):
     model = InvoicePayment
@@ -76,14 +96,10 @@ class InvoicePaymentInline(admin.TabularInline):
 
 @admin.register(Invoice)
 class InvoiceAdmin(admin.ModelAdmin):
-    # 🌟 แก้ไข: เปลี่ยน customer_name เป็น customer 🌟
     list_display = ('code', 'customer', 'date', 'grand_total', 'balance_amount', 'status')
-
-    # 🌟 แก้ไข: เปลี่ยน customer_name เป็น customer__name เพื่อค้นหาจากชื่อลูกค้า 🌟
     search_fields = ('code', 'customer__name')
-
     list_filter = ('status', 'date')
-    inlines = [InvoicePaymentInline] # โชว์ประวัติการชำระเงินย่อยๆ ซ้อนอยู่ข้างในให้ด้วยค่ะ
+    inlines = [InvoicePaymentInline]
 
 # ==========================================
 # 💸 ระบบจัดการใบเบิกผลตอบแทนและสิทธิ์คอมมิชชัน (บ้านน็อคดาวน์)
@@ -101,3 +117,84 @@ class CommissionTicketAdmin(admin.ModelAdmin):
     list_filter = ('status', 'ticket_type', 'created_at')
     search_fields = ('code', 'quotation_ref__code', 'invoice_ref__code', 'claim_ref__code')
     ordering = ('-created_at',)
+
+# ==========================================
+# 💬 ประวัติแชทปรึกษา/ต่อรองราคาขาย (โหมดหลักฐาน อ่านอย่างเดียว)
+# ==========================================
+@admin.register(QuotationPriceChat)
+class QuotationPriceChatAdmin(admin.ModelAdmin):
+    list_display = ('created_at_display', 'qt_code_badge', 'customer_display', 'sender_display', 'role_badge', 'short_message', 'attachment_link')
+    list_filter = ('sender_role', 'created_at')
+    search_fields = ('quotation__code', 'quotation__customer_name', 'sender_employee__first_name', 'sender_user__username', 'message')
+    readonly_fields = ('quotation', 'sender_user', 'sender_employee', 'sender_role', 'message', 'attachment', 'created_at')
+    ordering = ('-created_at',)
+    list_per_page = 30
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="วันเวลาที่ส่ง", ordering='created_at')
+    def created_at_display(self, obj):
+        return timezone.localtime(obj.created_at).strftime('%d/%m/%Y %H:%M')
+
+    @admin.display(description="ใบเสนอราคา", ordering='quotation__code')
+    def qt_code_badge(self, obj):
+        return format_html(
+            '<span style="background:#065f46; color:#fff; padding:3px 8px; border-radius:6px; font-weight:700; font-size:12px;">{}</span>',
+            obj.quotation.code
+        )
+
+    @admin.display(description="ลูกค้า")
+    def customer_display(self, obj):
+        return obj.quotation.customer_name or "-"
+
+    @admin.display(description="ผู้ส่ง")
+    def sender_display(self, obj):
+        if obj.sender_employee:
+            return f"{obj.sender_employee.first_name} {obj.sender_employee.last_name}".strip()
+        return obj.sender_user.username if obj.sender_user else "-"
+
+    @admin.display(description="บทบาท", ordering='sender_role')
+    def role_badge(self, obj):
+        colors = {
+            'MANAGER': ('#fee2e2', '#b91c1c'),
+            'SUPERVISOR': ('#dbeafe', '#1d4ed8'),
+            'SALES': ('#fef3c7', '#b45309'),
+        }
+        bg, fg = colors.get(obj.sender_role, ('#f1f5f9', '#334155'))
+        return format_html(
+            '<span style="background:{}; color:{}; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">{}</span>',
+            bg, fg, obj.get_sender_role_display()
+        )
+
+    @admin.display(description="ข้อความ")
+    def short_message(self, obj):
+        if not obj.message:
+            return "-"
+        return obj.message[:70] + ("..." if len(obj.message) > 70 else "")
+
+    @admin.display(description="ไฟล์แนบ")
+    def attachment_link(self, obj):
+        if obj.attachment:
+            return format_html('<a href="{}" target="_blank" style="font-weight:700; color:#0284c7;">📎 เปิดดูไฟล์</a>', obj.attachment.url)
+        return "-"
+
+@admin.register(QuotationPriceChatRead)
+class QuotationPriceChatReadAdmin(admin.ModelAdmin):
+    list_display = ('quotation', 'user', 'last_read_display')
+    search_fields = ('quotation__code', 'user__username', 'user__first_name')
+    readonly_fields = ('quotation', 'user', 'last_read_at')
+    ordering = ('-last_read_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="เปิดอ่านล่าสุดเมื่อ", ordering='last_read_at')
+    def last_read_display(self, obj):
+        return timezone.localtime(obj.last_read_at).strftime('%d/%m/%Y %H:%M')

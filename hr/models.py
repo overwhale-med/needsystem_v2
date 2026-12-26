@@ -16,7 +16,17 @@ class Department(models.Model):
             return f"{self.parent.name} > {self.name}"
         return self.name
 
-    class Meta: verbose_name_plural = "ข้อมูลแผนก"
+    class Meta:
+        verbose_name = "ข้อมูลแผนก"
+        verbose_name_plural = "ข้อมูลแผนก"
+
+
+# 🌟 [NEW] Proxy Model สำหรับแยกเมนู "ข้อมูลฝ่าย" ในหน้า Admin โดยใช้ตารางเดิม 100% 🌟
+class Division(Department):
+    class Meta:
+        proxy = True
+        verbose_name = "ข้อมูลฝ่าย"
+        verbose_name_plural = "ข้อมูลฝ่าย"
 
 class Position(models.Model):
     title = models.CharField(max_length=100, verbose_name="ชื่อตำแหน่ง")

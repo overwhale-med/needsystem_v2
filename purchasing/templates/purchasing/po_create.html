@@ -4,6 +4,11 @@
 {% block content %}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .flatpickr-calendar { font-family: 'Sarabun', sans-serif; }
     .row-total { font-weight: bold; color: #0d6efd; }
     .btn-delete-row {
@@ -16,22 +21,32 @@
 </style>
 
 <div class="container py-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
             <h4 class="fw-bold mb-1 text-dark">
                 {% if po %}
-                    <i class="fas fa-edit text-warning me-2"></i>แก้ไขใบสั่งซื้อ (Edit PO): <span class="text-primary">{{ po.code }}</span>
+                    <i class="fas fa-edit text-warning me-2"></i>ตรวจสอบ / แก้ไขใบสั่งซื้อ: <span class="text-primary">{{ po.code }}</span>
                 {% else %}
                     <i class="fas fa-plus-circle text-primary me-2"></i>สร้างใบสั่งซื้อใหม่ (New PO)
                 {% endif %}
             </h4>
-            <p class="text-muted small mb-0">ตรวจสอบรายการสินค้าและบันทึกเอกสาร</p>
+            <p class="text-muted small mb-0">
+                ตรวจสอบรายการสินค้า ราคาต่อหน่วย และบันทึกเอกสาร
+                {% if po and po.ppo_ref %}<span class="badge bg-light text-dark border ms-1">อ้างอิง PPO: {{ po.ppo_ref }}</span>{% endif %}
+            </p>
         </div>
-        <a href="{% url 'po_list' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold"><i class="fas fa-arrow-left me-2"></i> กลับหน้ารายการ</a>
+        <div class="d-flex gap-2">
+            <a href="{% url 'po_list' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-list me-1"></i> รายการ PO ทั้งหมด
+            </a>
+            <a href="/manufacturing/purchasing/dashboard/" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับกระดานจัดซื้อ
+            </a>
+        </div>
     </div>
 
     {% if form.errors or formset.errors %}
-    <div class="alert alert-danger rounded-4 shadow-sm mb-4">
+    <div class="p-3 bg-danger bg-opacity-10 border border-danger text-danger rounded-4 shadow-sm mb-4">
         <h6 class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>สาเหตุที่บันทึกไม่ได้:</h6>
         {{ form.errors }}
         {{ formset.errors }}
@@ -40,13 +55,11 @@
 
     <form method="POST" id="po-form">
         {% csrf_token %}
-
-        <!-- 🌟 [NEW] รับพิกัดขากลับที่ส่งมาจากหน้า PPO ซ่อนไว้ในฟอร์ม 🌟 -->
         <input type="hidden" name="next" value="{{ request.GET.next }}">
 
         <div class="card shadow-sm border-0 rounded-4 mb-4">
             <div class="card-header bg-white py-3 border-bottom">
-                <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-file-invoice me-2"></i>ข้อมูลใบสั่งซื้อ</h6>
+                <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-file-invoice me-2"></i>ข้อมูลหัวเอกสารใบสั่งซื้อ</h6>
             </div>
             <div class="card-body p-4">
                 <div class="row g-3">
@@ -62,7 +75,6 @@
                         <label class="form-label small fw-bold text-muted">สถานะเอกสาร</label>
                         <div>
                             <div class="d-none">{{ form.status }}</div>
-
                             {% if po %}
                                 {% if po.status == 'DRAFT' %}
                                     <span class="badge bg-warning text-dark border w-100 py-2 fs-6 rounded-2"><i class="fas fa-hourglass-half me-1"></i> รออนุมัติ</span>
@@ -133,17 +145,14 @@
                     <button type="button" id="add-item-btn" class="btn btn-outline-primary rounded-pill btn-sm px-3 shadow-sm">
                         <i class="fas fa-plus me-1"></i> เพิ่มรายการสินค้าเอง
                     </button>
-                    <small class="text-muted">** หากมีวัตถุดิบที่ไม่ได้สั่งจากร้านค้า (Supplier) ที่เลือก กรุณากดลบรายการออก</small>
+                    <small class="text-muted">** หากมีวัตถุดิบที่ไม่ได้สั่งจากร้านค้าที่เลือก กรุณากดลบรายการออก</small>
                 </div>
             </div>
         </div>
 
-        <!-- 🌟 [FIXED] สลับตำแหน่งปุ่ม ซ้าย-ขวา 🌟 -->
-        <div class="d-flex justify-content-between align-items-center bg-white p-4 rounded-4 shadow-sm border mb-5">
-
-            <!-- ⬅️ ฝั่งซ้าย: สำหรับบันทึกงาน -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center bg-white p-4 rounded-4 shadow-sm border mb-5 gap-2">
             <div>
-                {% if po.status != 'APPROVED' and po.status != 'CANCELLED' %}
+                {% if not po or po.status == 'DRAFT' %}
                     <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold fs-5">
                         <i class="fas fa-save me-2"></i>
                         {% if po %}บันทึกการแก้ไข{% else %}บันทึกเป็น "ฉบับร่าง"{% endif %}
@@ -151,38 +160,33 @@
                 {% endif %}
             </div>
 
-            <!-- ➡️ ฝั่งขวา: สำหรับการอนุมัติ / ยกเลิก / หรือพิมพ์เอกสารเมื่ออนุมัติแล้ว -->
             <div>
                 {% if po %}
                     {% if po.status == 'APPROVED' %}
-                        <span class="badge bg-success bg-opacity-10 text-success border border-success px-4 py-2 fs-6 rounded-pill shadow-sm me-3">
-                            <i class="fas fa-lock me-1"></i> เอกสารนี้ได้รับการอนุมัติแล้ว
+                        <span class="badge bg-success bg-opacity-10 text-success border border-success px-4 py-2 fs-6 rounded-pill shadow-sm me-2">
+                            <i class="fas fa-lock me-1"></i> อนุมัติแล้ว
                         </span>
                         <a href="{% url 'po_print' po.id %}" target="_blank" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold fs-5">
                             <i class="fas fa-print me-2"></i> พิมพ์ใบสั่งซื้อ (Print PO)
                         </a>
-
                     {% elif po.status == 'CANCELLED' %}
                         <span class="badge bg-danger bg-opacity-10 text-danger border border-danger px-4 py-2 fs-6 rounded-pill shadow-sm">
                             <i class="fas fa-ban me-1"></i> เอกสารนี้ถูกยกเลิกแล้ว
                         </span>
-
                     {% elif is_approver and po.status == 'DRAFT' %}
-                        <a href="{% url 'po_approve' po.id %}" class="btn btn-success rounded-pill px-4 shadow-sm fw-bold me-2" onclick="return confirm('ยืนยันการอนุมัติใบสั่งซื้อนี้?')">
-                            <i class="fas fa-check-circle me-1"></i> อนุมัติ
+                        <a href="{% url 'po_approve' po.id %}" class="btn btn-success rounded-pill px-4 shadow-sm fw-bold me-2" onclick="return confirm('ยืนยันอนุมัติใบสั่งซื้อ {{ po.code }} ใช่หรือไม่?')">
+                            <i class="fas fa-check-circle me-1"></i> อนุมัติใบสั่งซื้อ
                         </a>
                         <a href="{% url 'po_cancel' po.id %}" class="btn btn-outline-danger rounded-pill px-4 shadow-sm fw-bold bg-white" onclick="return confirm('ยืนยันการยกเลิกใบสั่งซื้อนี้?')">
                             <i class="fas fa-times-circle me-1"></i> ยกเลิก
                         </a>
-
                     {% elif not is_approver and po.status == 'DRAFT' %}
                         <span class="badge bg-warning text-dark border px-4 py-2 fs-6 rounded-pill shadow-sm">
-                            <i class="fas fa-user-shield me-1"></i> รอผู้จัดการตรวจสอบและอนุมัติ
+                            <i class="fas fa-user-shield me-1"></i> รอหัวหน้าแผนกจัดซื้อ / ผู้จัดการอนุมัติ
                         </span>
                     {% endif %}
                 {% endif %}
             </div>
-
         </div>
     </form>
 </div>
@@ -190,22 +194,14 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        // 1. ตั้งค่าปฏิทิน
         flatpickr("#id_expected_date", { dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", allowInput: true });
 
-        // 2. แต่ง CSS ให้ฟิลด์ที่ดึงมาจาก Django อัตโนมัติ
-        const textInputs = document.querySelectorAll('input[type="text"], input[type="number"], select, textarea');
-        textInputs.forEach(input => {
+        document.querySelectorAll('input[type="text"], input[type="number"], select, textarea').forEach(input => {
             if (!input.classList.contains('form-control') && !input.classList.contains('form-select')) {
-                if (input.tagName === 'SELECT') {
-                    input.classList.add('form-select');
-                } else {
-                    input.classList.add('form-control');
-                }
+                input.classList.add(input.tagName === 'SELECT' ? 'form-select' : 'form-control');
             }
         });
 
-        // 3. ระบบ Formset (เพิ่ม/ลบ/คำนวณ)
         const formsetContainer = document.getElementById('formset-container');
         const addButton = document.getElementById('add-item-btn');
         const totalFormsInput = document.querySelector('#id_items-TOTAL_FORMS');
@@ -216,16 +212,12 @@
             const costInput = row.querySelector('[id$="-unit_cost"]');
             const totalEl = row.querySelector('.row-total');
             const totalHiddenInput = row.querySelector('[id$="-total_cost"]');
-
             if (qtyInput && costInput && totalEl) {
                 const qty = parseFloat(qtyInput.value) || 0;
                 const cost = parseFloat(costInput.value.replace(/,/g, '')) || 0;
                 const total = qty * cost;
                 totalEl.textContent = total.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-
-                if (totalHiddenInput) {
-                    totalHiddenInput.value = total;
-                }
+                if (totalHiddenInput) totalHiddenInput.value = total;
                 return total;
             }
             return 0;
@@ -233,8 +225,7 @@
 
         function calculateGrandTotal() {
             let grandTotal = 0;
-            const rows = formsetContainer.querySelectorAll('.formset-row');
-            rows.forEach(row => {
+            formsetContainer.querySelectorAll('.formset-row').forEach(row => {
                 const deleteInput = row.querySelector('[id$="-DELETE"]');
                 if (!deleteInput || !deleteInput.checked) {
                     grandTotal += calculateRowTotal(row);
@@ -245,31 +236,22 @@
             }
         }
 
-        // จับตาดูการพิมพ์ตัวเลข
         formsetContainer.addEventListener('input', function(e) {
-            if (e.target.matches('[id$="-quantity"], [id$="-unit_cost"]')) {
-                calculateGrandTotal();
-            }
+            if (e.target.matches('[id$="-quantity"], [id$="-unit_cost"]')) calculateGrandTotal();
         });
 
-        // ฟังก์ชันลบแถว
         window.deleteRow = function(btn) {
             const row = btn.closest('tr');
             const deleteInput = row.querySelector('[id$="-DELETE"]');
             if (deleteInput) {
-                deleteInput.checked = true; // ซ่อนเพื่อรอลบในฐานข้อมูล
+                deleteInput.checked = true;
                 row.style.display = 'none';
                 calculateGrandTotal();
             } else {
-                row.remove(); // ลบแถวที่เพิ่งเพิ่มสดๆ ออกไปเลย
-                let formCount = parseInt(totalFormsInput.value);
-                totalFormsInput.value = formCount - 1;
-
-                // จัดเรียง Index ใหม่
-                const rows = formsetContainer.querySelectorAll('.formset-row');
-                rows.forEach((r, index) => {
-                    const inputs = r.querySelectorAll('input, select');
-                    inputs.forEach(input => {
+                row.remove();
+                totalFormsInput.value = parseInt(totalFormsInput.value) - 1;
+                formsetContainer.querySelectorAll('.formset-row').forEach((r, index) => {
+                    r.querySelectorAll('input, select').forEach(input => {
                         if (input.name) {
                             input.name = input.name.replace(/items-\d+-/, `items-${index}-`);
                             input.id = input.id.replace(/items-\d+-/, `items-${index}-`);
@@ -280,98 +262,36 @@
             }
         };
 
-        // ฟังก์ชันเพิ่มแถวใหม่
         if (addButton) {
             addButton.addEventListener('click', function() {
                 const formCount = parseInt(totalFormsInput.value);
                 const firstRow = formsetContainer.querySelector('.formset-row');
-                if(!firstRow) return;
-
+                if (!firstRow) return;
                 const rowTemplate = firstRow.cloneNode(true);
-
-                // เปลี่ยน ID ให้เป็นแถวใหม่
-                const regex = new RegExp(`items-(\\d+)-`, 'g');
-                rowTemplate.innerHTML = rowTemplate.innerHTML.replace(regex, `items-${formCount}-`);
-
-                // เคลียร์ค่าที่ก๊อปปี้มาทิ้ง
-                const inputs = rowTemplate.querySelectorAll('input, select');
-                inputs.forEach(input => {
-                    if (input.type !== 'hidden' && input.type !== 'checkbox') {
-                        input.value = '';
-                    }
-                    if (input.type === 'checkbox') {
-                        input.checked = false;
-                    }
-                    if (input.name.endsWith('-id')) {
-                        input.value = '';
-                    }
+                rowTemplate.innerHTML = rowTemplate.innerHTML.replace(/items-(\d+)-/g, `items-${formCount}-`);
+                rowTemplate.querySelectorAll('input, select').forEach(input => {
+                    if (input.type !== 'hidden' && input.type !== 'checkbox') input.value = '';
+                    if (input.type === 'checkbox') input.checked = false;
+                    if (input.name.endsWith('-id')) input.value = '';
                 });
-
                 const totalEl = rowTemplate.querySelector('.row-total');
                 if (totalEl) totalEl.textContent = '0.00';
-
                 rowTemplate.style.display = '';
                 formsetContainer.appendChild(rowTemplate);
                 totalFormsInput.value = formCount + 1;
             });
         }
 
-        // 4. ระบบรับข้อมูลข้ามหน้าจาก PPO
-        const urlParams = new URLSearchParams(window.location.search);
-        const itemsDataRaw = urlParams.get('items_data');
-
-        if (itemsDataRaw) {
-            try {
-                const items = JSON.parse(decodeURIComponent(itemsDataRaw));
-
-                items.forEach((item, index) => {
-                    if (index >= parseInt(totalFormsInput.value)) {
-                        addButton.click();
-                    }
-
-                    const productSelect = document.querySelector(`#id_items-${index}-product`);
-                    const qtyInput = document.querySelector(`#id_items-${index}-quantity`);
-                    const costInput = document.querySelector(`#id_items-${index}-unit_cost`);
-
-                    if (productSelect && qtyInput && costInput) {
-                        productSelect.value = item.id;
-                        qtyInput.value = item.qty;
-
-                        costInput.setAttribute('type', 'text');
-                        costInput.value = parseFloat(item.cost).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-                    }
-                });
-
-                calculateGrandTotal();
-            } catch (e) {
-                console.error("Error parsing items_data:", e);
-            }
-        } else {
-            calculateGrandTotal();
-        }
-
-        // 5. ก่อน Submit เคลียร์ลูกน้ำ (Comma) ออกจากช่องจำนวนเงิน
-        document.getElementById('po-form').addEventListener('submit', function() {
-            const costInputs = formsetContainer.querySelectorAll('[id$="-unit_cost"]');
-            costInputs.forEach(input => {
-                input.value = input.value.replace(/,/g, '');
-            });
-        });
-
-        // --- 🌟 [NEW] 6. ระบบเติมลูกน้ำ (Comma) อัตโนมัติสำหรับช่องต้นทุนต่อหน่วย 🌟 ---
-
-        // 6.1 ใส่ลูกน้ำให้กับข้อมูลเดิมทันทีที่โหลดหน้าเว็บ (สำหรับหน้าแก้ไข PO)
         document.querySelectorAll('[id$="-unit_cost"]').forEach(input => {
             if (input.value) {
                 const val = parseFloat(input.value.replace(/,/g, ''));
                 if (!isNaN(val)) {
-                    input.type = 'text'; // บังคับให้เป็น text เพื่อรองรับลูกน้ำ
+                    input.type = 'text';
                     input.value = val.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                 }
             }
         });
 
-        // 6.2 ใส่ลูกน้ำอัตโนมัติเมื่อผู้ใช้พิมพ์ตัวเลขเสร็จแล้วคลิกเมาส์ออก (รองรับบรรทัดที่กดเพิ่มใหม่)
         formsetContainer.addEventListener('change', function(e) {
             if (e.target.matches('[id$="-unit_cost"]')) {
                 const val = parseFloat(e.target.value.replace(/,/g, ''));
@@ -382,15 +302,21 @@
             }
         });
 
-        // --- 🌟 ระบบล็อคฟอร์มอัตโนมัติเมื่อเอกสารถูกอนุมัติหรือยกเลิก 🌟 ---
+        calculateGrandTotal();
+
+        document.getElementById('po-form').addEventListener('submit', function() {
+            formsetContainer.querySelectorAll('[id$="-unit_cost"]').forEach(input => {
+                input.value = input.value.replace(/,/g, '');
+            });
+        });
+
         {% if po and po.status != 'DRAFT' %}
             document.querySelectorAll('input, select, textarea').forEach(el => {
-                if(el.type !== 'hidden') {
-                    el.disabled = true; // ปิดการพิมพ์
-                    el.classList.add('bg-light'); // ทำสีเทาให้รู้ว่าแก้ไขไม่ได้
+                if (el.type !== 'hidden') {
+                    el.disabled = true;
+                    el.classList.add('bg-light');
                 }
             });
-            // ซ่อนปุ่มเพิ่ม/ลบรายการ
             const addBtn = document.getElementById('add-item-btn');
             if (addBtn) addBtn.style.display = 'none';
             document.querySelectorAll('.btn-delete-row').forEach(btn => btn.style.display = 'none');

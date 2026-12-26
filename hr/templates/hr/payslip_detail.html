@@ -3,69 +3,74 @@
 
 {% block content %}
 <style>
-    /* สไตล์กระดาษ A4 */
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
     .payslip-paper {
         background: white;
-        max-width: 800px;
+        max-width: 210mm;
         margin: 0 auto;
-        padding: 40px;
-        box-shadow: 0 0 20px rgba(0,0,0,0.1);
-        border-radius: 8px;
-        font-family: 'Sarabun', sans-serif; /* แนะนำให้ใช้ฟอนต์ทางการ */
+        padding: 36px 42px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        border-radius: 12px;
+        font-family: 'Sarabun', sans-serif;
     }
     .table-borderless td { border: none; padding: 5px 0; }
     .b-bottom { border-bottom: 1px solid #dee2e6; }
-    .b-double { border-bottom: 3px double #000; }
-    
-    /* ซ่อนปุ่มตอนสั่งพิมพ์ */
+
     @media print {
+        @page { size: A4; margin: 12mm; }
         body * { visibility: hidden; }
         .payslip-paper, .payslip-paper * { visibility: visible; }
-        .payslip-paper { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; }
+        .payslip-paper {
+            position: absolute; left: 0; top: 0; width: 100%; max-width: 100%;
+            box-shadow: none; padding: 0; border-radius: 0;
+        }
         .no-print { display: none !important; }
     }
 </style>
 
-<div class="container py-5">
-    
-    <div class="d-flex justify-content-center mb-4 gap-2 no-print">
-        <a href="{% url 'payslip_list' %}" class="btn btn-light border rounded-pill px-4">
-            <i class="fas fa-arrow-left me-2"></i>กลับ
+<div class="container py-4">
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2 no-print" style="max-width: 210mm; margin: 0 auto;">
+        <a href="{% url 'payslip_list' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+            <i class="fas fa-arrow-left me-2"></i>กลับรายการสลิปเงินเดือน
         </a>
-        <button onclick="window.print()" class="btn btn-primary rounded-pill px-4 shadow-sm">
-            <i class="fas fa-print me-2"></i>พิมพ์สลิป
+        <button onclick="window.print()" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm">
+            <i class="fas fa-print me-2"></i>พิมพ์สลิปเงินเดือน (A4)
         </button>
     </div>
 
     <div class="payslip-paper">
-        
-        <div class="row mb-4 b-bottom pb-3">
+        <div class="row mb-4 b-bottom pb-3 align-items-center">
             <div class="col-2 text-center">
-                <div class="bg-dark text-white rounded-circle d-flex align-items-center justify-content-center mx-auto" style="width: 60px; height: 60px; font-size: 24px;">N</div>
+                <div class="bg-dark text-white rounded-circle d-flex align-items-center justify-content-center mx-auto fw-bold" style="width: 56px; height: 56px; font-size: 22px;">N</div>
             </div>
             <div class="col-6">
-                <h4 class="fw-bold mb-0">บริษัท นีด ซิสเต็ม จำกัด</h4>
+                <h4 class="fw-bold mb-0 text-dark">บริษัท นีด ซิสเต็ม จำกัด</h4>
                 <small class="text-muted">NEED System Co., Ltd.</small>
             </div>
             <div class="col-4 text-end">
-                <h5 class="fw-bold text-uppercase text-primary mb-0">Slip เงินเดือน</h5>
-                <small class="text-muted">งวด: {{ payslip.get_month_display }} {{ payslip.year }}</small>
+                <h5 class="fw-bold text-uppercase text-primary mb-0">ใบแจ้งเงินเดือน (Payslip)</h5>
+                <small class="text-muted fw-bold">งวดเดือน: {{ payslip.get_month_display }} {{ payslip.year }}</small>
             </div>
         </div>
 
-        <div class="row mb-4 bg-light p-3 rounded mx-0">
-            <div class="col-6">
-                <table class="table-borderless w-100">
-                    <tr><td class="text-muted w-25">ชื่อ-สกุล:</td> <td class="fw-bold">{{ payslip.employee.prefix }} {{ payslip.employee.first_name }} {{ payslip.employee.last_name }}</td></tr>
-                    <tr><td class="text-muted">รหัส:</td> <td>{{ payslip.employee.emp_id }}</td></tr>
-                    <tr><td class="text-muted">ตำแหน่ง:</td> <td>{{ payslip.employee.position }}</td></tr>
+        <div class="row mb-4 bg-light p-3 rounded-3 mx-0 border">
+            <div class="col-sm-6">
+                <table class="table-borderless w-100 small">
+                    <tr><td class="text-muted" style="width: 30%;">ชื่อ-สกุล:</td><td class="fw-bold text-dark">{{ payslip.employee.prefix|default:"" }} {{ payslip.employee.first_name }} {{ payslip.employee.last_name }}</td></tr>
+                    <tr><td class="text-muted">รหัสพนักงาน:</td><td class="fw-bold">{{ payslip.employee.emp_id }}</td></tr>
+                    <tr><td class="text-muted">ตำแหน่ง:</td><td>{{ payslip.employee.position|default:"-" }}</td></tr>
                 </table>
             </div>
-            <div class="col-6">
-                <table class="table-borderless w-100">
-                    <tr><td class="text-muted w-40">แผนก:</td> <td>{{ payslip.employee.department }}</td></tr>
-                    <tr><td class="text-muted">วันที่จ่าย:</td> <td>{{ payslip.payment_date|date:"d M Y"|default:"-" }}</td></tr>
-                    <tr><td class="text-muted">เลขบัญชี:</td> <td>{{ payslip.employee.bank_account_no|default:"-" }}</td></tr>
+            <div class="col-sm-6">
+                <table class="table-borderless w-100 small">
+                    <tr><td class="text-muted" style="width: 35%;">แผนก:</td><td>{{ payslip.employee.department|default:"-" }}</td></tr>
+                    <tr><td class="text-muted">วันที่โอนจ่าย:</td><td class="fw-bold">{{ payslip.payment_date|date:"d/m/Y"|default:"-" }}</td></tr>
+                    <tr><td class="text-muted">เลขที่บัญชี:</td><td>{{ payslip.employee.bank_account_no|default:"-" }}</td></tr>
                 </table>
             </div>
         </div>
@@ -73,21 +78,21 @@
         <div class="row mb-2">
             <div class="col-6 border-end">
                 <h6 class="fw-bold text-success border-bottom pb-2">รายการได้ (Income)</h6>
-                <table class="table table-borderless table-sm">
-                    <tr><td>เงินเดือนค่าจ้าง</td> <td class="text-end">{{ payslip.base_salary|intcomma }}</td></tr>
-                    <tr><td>ค่าล่วงเวลา (OT)</td> <td class="text-end">{{ payslip.ot_pay|intcomma }}</td></tr>
-                    <tr><td>โบนัส/เบี้ยขยัน</td> <td class="text-end">{{ payslip.bonus|intcomma }}</td></tr>
-                    <tr><td>รายได้อื่นๆ</td> <td class="text-end">{{ payslip.other_income|intcomma }}</td></tr>
+                <table class="table table-borderless table-sm mb-0">
+                    <tr><td>เงินเดือน / ค่าจ้าง</td><td class="text-end">{{ payslip.base_salary|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>ค่าล่วงเวลา (OT)</td><td class="text-end">{{ payslip.ot_pay|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>โบนัส / เบี้ยขยัน</td><td class="text-end">{{ payslip.bonus|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>รายได้อื่นๆ</td><td class="text-end">{{ payslip.other_income|floatformat:2|intcomma }}</td></tr>
                 </table>
             </div>
-            
+
             <div class="col-6">
                 <h6 class="fw-bold text-danger border-bottom pb-2">รายการหัก (Deduction)</h6>
-                <table class="table table-borderless table-sm">
-                    <tr><td>ภาษี ณ ที่จ่าย</td> <td class="text-end">{{ payslip.tax|intcomma }}</td></tr>
-                    <tr><td>ประกันสังคม</td> <td class="text-end">{{ payslip.social_security|intcomma }}</td></tr>
-                    <tr><td>หัก ขาด/ลา/สาย</td> <td class="text-end">{{ payslip.leave_deduction|intcomma }}</td></tr>
-                    <tr><td>รายการหักอื่นๆ</td> <td class="text-end">{{ payslip.other_deduction|intcomma }}</td></tr>
+                <table class="table table-borderless table-sm mb-0">
+                    <tr><td>ภาษีหัก ณ ที่จ่าย</td><td class="text-end">{{ payslip.tax|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>ประกันสังคม</td><td class="text-end">{{ payslip.social_security|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>หัก ขาด / ลา / มาสาย</td><td class="text-end">{{ payslip.leave_deduction|floatformat:2|intcomma }}</td></tr>
+                    <tr><td>รายการหักอื่นๆ</td><td class="text-end">{{ payslip.other_deduction|floatformat:2|intcomma }}</td></tr>
                 </table>
             </div>
         </div>
@@ -95,36 +100,35 @@
         <div class="row mt-3">
             <div class="col-6">
                 <div class="d-flex justify-content-between border-top pt-2">
-                    <span class="fw-bold">รวมเงินได้</span>
-                    <span class="fw-bold text-success">{{ payslip.base_salary|add:payslip.ot_pay|add:payslip.bonus|add:payslip.other_income|intcomma }}</span>
+                    <span class="fw-bold">รวมรายรับ</span>
+                    <span class="fw-bold text-success">{{ payslip.base_salary|add:payslip.ot_pay|add:payslip.bonus|add:payslip.other_income|floatformat:2|intcomma }}</span>
                 </div>
             </div>
             <div class="col-6">
                 <div class="d-flex justify-content-between border-top pt-2">
-                    <span class="fw-bold">รวมเงินหัก</span>
-                    <span class="fw-bold text-danger">{{ payslip.tax|add:payslip.social_security|add:payslip.leave_deduction|add:payslip.other_deduction|intcomma }}</span>
+                    <span class="fw-bold">รวมรายการหัก</span>
+                    <span class="fw-bold text-danger">{{ payslip.tax|add:payslip.social_security|add:payslip.leave_deduction|add:payslip.other_deduction|floatformat:2|intcomma }}</span>
                 </div>
             </div>
         </div>
 
-        <div class="row mt-4 bg-primary bg-opacity-10 p-3 rounded mx-0 border border-primary border-opacity-25">
+        <div class="row mt-4 bg-primary bg-opacity-10 p-3 rounded-3 mx-0 border border-primary border-opacity-25">
             <div class="col-12 d-flex justify-content-between align-items-center">
                 <h5 class="mb-0 fw-bold text-primary">เงินได้สุทธิ (Net Salary)</h5>
-                <h3 class="mb-0 fw-bold text-primary">฿ {{ payslip.net_salary|intcomma }}</h3>
+                <h3 class="mb-0 fw-bold text-primary">฿{{ payslip.net_salary|floatformat:2|intcomma }}</h3>
             </div>
         </div>
 
         <div class="row mt-5 pt-4">
             <div class="col-6 text-center">
-                <div class="border-bottom w-75 mx-auto mb-2" style="border-color: #ccc !important;"></div>
-                <small>ผู้จ่ายเงิน</small>
+                <div class="border-bottom w-75 mx-auto mb-2" style="border-color: #cbd5e1 !important; height: 28px;"></div>
+                <small class="text-muted">ผู้มีอำนาจจ่ายเงิน (Authorized Signature)</small>
             </div>
             <div class="col-6 text-center">
-                <div class="border-bottom w-75 mx-auto mb-2" style="border-color: #ccc !important;"></div>
-                <small>ผู้รับเงิน</small>
+                <div class="border-bottom w-75 mx-auto mb-2" style="border-color: #cbd5e1 !important; height: 28px;"></div>
+                <small class="text-muted">พนักงานผู้รับเงิน (Employee Signature)</small>
             </div>
         </div>
-
     </div>
 </div>
 {% endblock %}

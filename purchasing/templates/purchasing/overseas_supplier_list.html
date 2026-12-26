@@ -2,61 +2,98 @@
 {% load humanize %}
 
 {% block content %}
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
 <div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
+    {% with ugroups=request.user.groups.all|stringformat:"s" dept_name=request.user.employee.department.name|default:"" %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-store text-info me-2"></i>ทำเนียบร้านค้าต่างประเทศ (Overseas Suppliers)</h4>
-            <p class="text-muted small mb-0">จัดการฐานข้อมูลร้านค้า ผู้ส่งออก และโรงงานผลิตจากต่างประเทศ</p>
+            <h3 class="fw-bold mb-1 text-dark">
+                <i class="fas fa-globe-asia text-info me-2"></i>ทำเนียบร้านค้าต่างประเทศ (Overseas Suppliers)
+            </h3>
+            <p class="text-muted small mb-0">จัดการฐานข้อมูลร้านค้า ผู้ส่งออก และโรงงานผลิตจากต่างประเทศสำหรับระบบนำเข้า (PQ)</p>
         </div>
-        <div>
+
+        <div class="d-flex gap-2 flex-wrap">
             <button type="button" class="btn btn-info text-white rounded-pill px-4 shadow-sm fw-bold" onclick="openSupplierModal()">
-                <i class="fas fa-plus me-1"></i> เพิ่มร้านค้าใหม่
+                <i class="fas fa-plus-circle me-1"></i> เพิ่มร้านค้าต่างประเทศ
             </button>
-            <a href="{% url 'overseas_po_list' %}" class="btn btn-outline-secondary rounded-pill px-4 ms-2 fw-bold"><i class="fas fa-arrow-left me-2"></i> กลับหน้าตารางนำเข้า</a>
+            <a href="{% url 'overseas_po_list' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                <i class="fas fa-ship me-1 text-primary"></i> ตารางติดตามนำเข้า (PQ)
+            </a>
+            {% if "Control_Team" in ugroups or "Planner_Team" in ugroups or "วางแผน" in dept_name or "ควบคุม" in dept_name %}
+                <a href="{% url 'control_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับศูนย์ควบคุมงาน
+                </a>
+            {% else %}
+                <a href="/manufacturing/purchasing/dashboard/" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                    <i class="fas fa-arrow-left me-1"></i> กลับกระดานจัดซื้อ
+                </a>
+            {% endif %}
         </div>
     </div>
+    {% endwith %}
 
     <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white mb-4">
         <div class="table-responsive">
             <table class="table table-hover text-center mb-0 align-middle">
-                <thead class="bg-light">
+                <thead class="bg-light text-secondary small text-uppercase">
                     <tr>
-                        <th width="5%">ID</th>
-                        <th width="25%" class="text-start">ชื่อร้านค้า (Supplier Name)</th>
-                        <th width="15%">ประเทศ (Country)</th>
-                        <th width="15%">ชื่อผู้ติดต่อ (Contact)</th>
-                        <th width="15%">เบอร์โทร / WeChat</th>
-                        <th width="15%">อีเมล (Email)</th>
-                        <th width="10%">จัดการ</th>
+                        <th width="6%" class="py-3">#</th>
+                        <th width="26%" class="text-start py-3">ชื่อร้านค้า / โรงงาน (Supplier Name)</th>
+                        <th width="14%" class="py-3">ประเทศ (Country)</th>
+                        <th width="15%" class="py-3">ผู้ติดต่อ (Contact)</th>
+                        <th width="15%" class="py-3">เบอร์โทร / WeChat</th>
+                        <th width="14%" class="py-3">อีเมล (Email)</th>
+                        <th width="10%" class="py-3 pe-4">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for sup in suppliers %}
                     <tr>
-                        <td class="text-muted">{{ sup.id }}</td>
-                        <td class="text-start fw-bold text-dark">{{ sup.name }}</td>
+                        <td class="text-muted small">{{ forloop.counter }}</td>
+                        <td class="text-start">
+                            <div class="fw-bold text-dark">{{ sup.name }}</div>
+                            {% if sup.note %}
+                                <small class="text-muted d-block text-truncate" style="max-width: 280px;" title="{{ sup.note }}">{{ sup.note }}</small>
+                            {% endif %}
+                        </td>
                         <td>
                             {% if sup.country %}
-                                <span class="badge bg-secondary rounded-pill px-3">{{ sup.country }}</span>
+                                <span class="badge bg-info bg-opacity-10 text-dark border border-info rounded-pill px-3">{{ sup.country }}</span>
                             {% else %}
                                 <span class="text-muted">-</span>
                             {% endif %}
                         </td>
-                        <td>{{ sup.contact_name|default:"-" }}</td>
+                        <td class="fw-bold text-secondary">{{ sup.contact_name|default:"-" }}</td>
                         <td>{{ sup.phone|default:"-" }}</td>
-                        <td>{{ sup.email|default:"-" }}</td>
-                        <td>
+                        <td class="small">{{ sup.email|default:"-" }}</td>
+                        <td class="pe-4">
                             <div class="d-flex justify-content-center gap-2">
-                                <button type="button" class="btn btn-sm btn-light text-primary border shadow-sm" onclick='editSupplierModal({{ sup.id }}, "{{ sup.name|escapejs }}", "{{ sup.country|escapejs }}", "{{ sup.contact_name|escapejs }}", "{{ sup.phone|escapejs }}", "{{ sup.email|escapejs }}", "{{ sup.note|escapejs }}")'><i class="fas fa-pen"></i></button>
-                                <a href="{% url 'overseas_supplier_delete' sup.id %}" class="btn btn-sm btn-light text-danger border shadow-sm" onclick="return confirm('ยืนยันการลบร้านค้านี้?')"><i class="fas fa-trash"></i></a>
+                                <button type="button" class="btn btn-sm btn-light text-primary border shadow-sm rounded-circle"
+                                        style="width: 34px; height: 34px;" title="แก้ไขข้อมูล"
+                                        onclick='editSupplierModal({{ sup.id }}, "{{ sup.name|escapejs }}", "{{ sup.country|escapejs }}", "{{ sup.contact_name|escapejs }}", "{{ sup.phone|escapejs }}", "{{ sup.email|escapejs }}", "{{ sup.note|escapejs }}")'>
+                                    <i class="fas fa-pen"></i>
+                                </button>
+                                <a href="{% url 'overseas_supplier_delete' sup.id %}"
+                                   class="btn btn-sm btn-light text-danger border shadow-sm rounded-circle d-inline-flex align-items-center justify-content-center"
+                                   style="width: 34px; height: 34px;" title="ลบร้านค้า"
+                                   onclick="return confirm('ยืนยันการลบร้านค้าต่างประเทศ {{ sup.name|escapejs }} ใช่หรือไม่?')">
+                                    <i class="fas fa-trash"></i>
+                                </a>
                             </div>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
                         <td colspan="7" class="py-5 text-muted">
-                            <i class="fas fa-store-slash fa-3x mb-3 text-light"></i><br>
-                            <span class="fs-5">-- ยังไม่มีฐานข้อมูลร้านค้าต่างประเทศ --</span>
+                            <i class="fas fa-store-slash fa-3x mb-3 opacity-25"></i><br>
+                            <span class="fw-bold">ยังไม่มีฐานข้อมูลร้านค้าต่างประเทศในระบบ</span>
                         </td>
                     </tr>
                     {% endfor %}
@@ -66,19 +103,20 @@
     </div>
 </div>
 
+<!-- Modal เพิ่ม/แก้ไขร้านค้าต่างประเทศ -->
 <div class="modal fade" id="supplierModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-        <form method="post" action="{% url 'overseas_supplier_save' %}">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'overseas_supplier_save' %}" id="overseasSupForm">
             {% csrf_token %}
             <input type="hidden" name="supplier_id" id="modal_sup_id">
             <div class="modal-content rounded-4 border-0 shadow-lg">
-                <div class="modal-header bg-info text-white border-0 py-3 px-4">
-                    <h5 class="modal-title fw-bold" id="supModalTitle"><i class="fas fa-store me-2"></i> บันทึกข้อมูลร้านค้าต่างประเทศ</h5>
+                <div class="modal-header bg-dark text-white border-0 py-3 px-4">
+                    <h5 class="modal-title fw-bold" id="supModalTitle"><i class="fas fa-store text-info me-2"></i> บันทึกข้อมูลร้านค้าต่างประเทศ</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4 bg-light">
                     <div class="mb-3">
-                        <label class="form-label fw-bold text-dark">ชื่อร้านค้า (Supplier Name) <span class="text-danger">*</span></label>
+                        <label class="form-label fw-bold text-dark">ชื่อร้านค้า / โรงงาน (Supplier Name) <span class="text-danger">*</span></label>
                         <input type="text" name="name" id="modal_sup_name" class="form-control" required placeholder="เช่น QINGDAO HONOR BUILDING...">
                     </div>
                     <div class="row g-3 mb-3">
@@ -99,14 +137,16 @@
                             <input type="email" name="email" id="modal_sup_email" class="form-control">
                         </div>
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <label class="form-label fw-bold text-dark">ที่อยู่ / หมายเหตุ (Address & Notes)</label>
-                        <textarea name="note" id="modal_sup_note" class="form-control" rows="3" placeholder="กรอกที่อยู่บริษัทแบบเต็ม หรือหมายเหตุเพิ่มเติม..."></textarea>
+                        <textarea name="note" id="modal_sup_note" class="form-control" rows="3" placeholder="กรอกที่อยู่บริษัทแบบเต็ม หรือรายละเอียดบัญชีโอนเงินต่างประเทศ..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer border-0 py-3 px-4 bg-white">
-                    <button type="button" class="btn btn-light rounded-pill px-4 border" data-bs-dismiss="modal">ยกเลิก</button>
-                    <button type="submit" class="btn btn-info text-white rounded-pill px-4 fw-bold shadow-sm">บันทึกข้อมูล</button>
+                    <button type="button" class="btn btn-light rounded-pill px-4 border fw-bold" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="btnSaveOverseasSup" class="btn btn-info text-white rounded-pill px-4 fw-bold shadow-sm">
+                        <i class="fas fa-save me-1"></i> บันทึกข้อมูล
+                    </button>
                 </div>
             </div>
         </form>
@@ -115,7 +155,7 @@
 
 <script>
     function openSupplierModal() {
-        document.getElementById('supModalTitle').innerHTML = '<i class="fas fa-plus-circle me-2"></i> เพิ่มร้านค้าใหม่';
+        document.getElementById('supModalTitle').innerHTML = '<i class="fas fa-plus-circle text-info me-2"></i> เพิ่มร้านค้าต่างประเทศใหม่';
         document.getElementById('modal_sup_id').value = '';
         document.getElementById('modal_sup_name').value = '';
         document.getElementById('modal_sup_country').value = '';
@@ -127,7 +167,7 @@
     }
 
     function editSupplierModal(id, name, country, contact, phone, email, note) {
-        document.getElementById('supModalTitle').innerHTML = '<i class="fas fa-edit me-2"></i> แก้ไขข้อมูลร้านค้า';
+        document.getElementById('supModalTitle').innerHTML = '<i class="fas fa-edit text-warning me-2"></i> แก้ไขข้อมูลร้านค้าต่างประเทศ';
         document.getElementById('modal_sup_id').value = id;
         document.getElementById('modal_sup_name').value = name;
         document.getElementById('modal_sup_country').value = country;
@@ -137,5 +177,11 @@
         document.getElementById('modal_sup_note').value = note;
         new bootstrap.Modal(document.getElementById('supplierModal')).show();
     }
+
+    document.getElementById('overseasSupForm').addEventListener('submit', function() {
+        const btn = document.getElementById('btnSaveOverseasSup');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> กำลังบันทึก...';
+    });
 </script>
 {% endblock %}

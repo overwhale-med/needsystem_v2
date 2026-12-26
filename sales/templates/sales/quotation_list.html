@@ -256,6 +256,25 @@
                                             {% endif %}
                                         {% endwith %}
 
+                                        {% with latest_bpr=qt.blueprint_requests.first %}
+                                            {% if latest_bpr %}
+                                                {% if latest_bpr.status == 'APPROVED' %}
+                                                    <a href="{% url 'quotation_edit' qt.id %}" class="badge bg-success bg-opacity-10 text-success border border-success text-decoration-none" style="font-size: 0.7rem;">
+                                                        <i class="fas fa-drafting-compass me-1"></i>แบบอนุมัติแล้ว ({{ latest_bpr.code }})
+                                                    </a>
+                                                {% else %}
+                                                    <a href="{% url 'quotation_edit' qt.id %}" class="badge bg-info bg-opacity-10 text-dark border border-info text-decoration-none" style="font-size: 0.7rem;">
+                                                        <i class="fas fa-pencil-ruler me-1"></i>{{ latest_bpr.get_status_display }}
+                                                    </a>
+                                                {% endif %}
+                                            {% endif %}
+                                        {% endwith %}
+
+                                        <!-- 🌟 ปุ่มเปิดห้องแชทปรึกษา/ต่อรองราคาขาย 🌟 -->
+                                        <button type="button" onclick="openQtPriceChatModal({{ qt.id }});" class="badge {% if qt.price_chats.count > 0 %}bg-success text-white{% else %}bg-light text-secondary border{% endif %} border-0 shadow-sm" style="font-size: 0.7rem; cursor: pointer;" title="เปิดห้องแชทปรึกษา/อนุมัติราคาขาย">
+                                            <i class="fas fa-comments-dollar me-1"></i>ปรึกษาราคา (<span class="js-price-chat-count-{{ qt.id }}">{{ qt.price_chats.count }}</span>)
+                                        </button>
+
                                         <!-- 🌟 แสดงรหัส Invoice (DLN) 🌟 -->
                                         {% if qt.invoice %}
                                             <span class="badge bg-info bg-opacity-10 text-info border border-info shadow-sm" style="font-size: 0.7rem; letter-spacing: 0.5px;" title="เปิดบิลแล้ว">
@@ -941,4 +960,5 @@
         return true;
     }
 </script>
+{% include 'sales/includes/qt_price_chat_modal.html' %}
 {% endblock %}

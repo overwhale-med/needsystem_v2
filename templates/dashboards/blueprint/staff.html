@@ -2,135 +2,376 @@
 {% load humanize %}
 
 {% block content %}
-{% if not request.user.is_superuser %}
 <style>
+    /* ซ่อนเมนูด้านบนสำหรับพนักงานปฏิบัติการ เพื่อโฟกัสหน้างาน */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     .navbar-nav { display: none !important; }
+    {% endif %}
+
+    .hover-scale { transition: transform 0.2s, box-shadow 0.2s; }
+    .hover-scale:hover { transform: translateY(-3px); box-shadow: 0 8px 18px rgba(0,0,0,0.08) !important; }
+
+    .btn-bom-hub {
+        background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+        color: #ffffff !important;
+        border: none;
+        transition: all 0.2s ease;
+    }
+    .btn-bom-hub:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(2, 132, 199, 0.3) !important; }
+
+    #staff-blueprint-tabs .nav-link {
+        background-color: #ffffff;
+        color: #475569 !important;
+        border: 1px solid #e2e8f0;
+        transition: all 0.2s ease;
+    }
+    #staff-blueprint-tabs .nav-link.active {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        border-color: #0f172a !important;
+    }
+
+    .sales-note-snippet {
+        background-color: #fffbeb;
+        border-left: 3px solid #f59e0b;
+        font-size: 0.8rem;
+    }
 </style>
-{% endif %}
 
 <div class="container-fluid py-4 px-4">
-    <!-- Header Section -->
+    <!-- 🌟 Header Section -->
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
-            <h2 class="fw-bold text-dark mb-0">
-                <i class="fas fa-pencil-ruler me-2 text-primary"></i>กระดานงานของฉัน (Blueprint Staff)
+            <h2 class="fw-bold text-dark mb-1">
+                <i class="fas fa-pencil-ruler me-2" style="color: #0284c7;"></i>กระดานงานออกแบบ & ถอดวัสดุส่วนตัว (Blueprint Staff)
             </h2>
-            <p class="text-muted mb-0">ดูคิวงานเขียนแบบและถอดวัสดุที่ได้รับมอบหมาย</p>
+            <p class="text-muted mb-0">รายการงานที่หัวหน้ามอบหมายให้คุณรับผิดชอบ (ทั้งงานประเมินใบเสนอราคา และงานสั่งผลิตจริง)</p>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap justify-content-end">
+            <!-- 🌟 ปุ่มกระดิ่งแจ้งเตือนข้อความแชทจากฝ่ายขาย 🌟 -->
+            <button type="button" id="bp-dash-bell-btn"
+                    class="btn rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center position-relative"
+                    style="background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); color: #ffffff; border: none;"
+                    data-bs-toggle="modal" data-bs-target="#blueprintChatCenterModal">
+                <i class="fas fa-comments me-2"></i> ข้อความแชท
+                <span id="bp-dash-unread-badge"
+                      class="badge bg-danger text-white rounded-pill ms-2 px-2 py-1 shadow-sm"
+                      style="display: none; font-size: 0.75rem;">0</span>
+            </button>
+            <a href="{% url 'bom_create' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white d-flex align-items-center">
+                <i class="fas fa-plus-circle me-2 text-success"></i> สร้างสูตร BOM แบบบ้านดีไซน์ใหม่
+            </a>
+            <a href="{% url 'bom_list' %}" class="btn btn-bom-hub rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
+                <i class="fas fa-cubes me-2"></i> คลังแบบมาตรฐาน & สูตร BOM ({{ master_bom_count }})
+            </a>
         </div>
     </div>
 
-    <!-- 4 KPI Cards -->
+    <!-- 🌟 3 KPI Cards สำหรับพนักงาน -->
     <div class="row g-3 mb-4">
-        <div class="col-lg-3 col-md-6 col-12">
-            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white" style="border-bottom: 4px solid #3b82f6 !important;">
+        <div class="col-md-4 col-12">
+            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white hover-scale" style="border-bottom: 4px solid #2563eb !important;">
                 <div class="card-body p-3 d-flex justify-content-between align-items-center">
                     <div>
-                        <small class="text-primary fw-bold text-uppercase">1. รอเขียน/แก้ไขแบบ</small>
+                        <small class="fw-bold text-uppercase" style="color: #2563eb;">1. งานที่ได้รับมอบหมาย (รอทำ)</small>
                         <h3 class="fw-bold mb-0 text-dark mt-1">{{ kpi_waiting_blueprint }} <small class="text-muted" style="font-size: 0.8rem;">งาน</small></h3>
                     </div>
-                    <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px;">
-                        <i class="fas fa-pen-nib fs-4"></i>
+                    <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px; background-color: #dbeafe; color: #1d4ed8;">
+                        <i class="fas fa-ruler-combined fs-4"></i>
                     </div>
                 </div>
             </div>
         </div>
-        
-        <div class="col-lg-3 col-md-6 col-12">
-            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white" style="border-bottom: 4px solid #f59e0b !important;">
+
+        <div class="col-md-4 col-12">
+            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white hover-scale" style="border-bottom: 4px solid #d97706 !important;">
                 <div class="card-body p-3 d-flex justify-content-between align-items-center">
                     <div>
-                        <small class="text-warning fw-bold text-uppercase" style="color: #d97706 !important;">2. รอถอดต้นทุน (BOM)</small>
+                        <small class="fw-bold text-uppercase" style="color: #d97706;">2. ส่งรอหัวหน้าตรวจแบบ & BOM</small>
                         <h3 class="fw-bold mb-0 text-dark mt-1">{{ kpi_waiting_bom }} <small class="text-muted" style="font-size: 0.8rem;">งาน</small></h3>
                     </div>
-                    <div class="bg-warning bg-opacity-10 text-warning rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px;">
-                        <i class="fas fa-calculator fs-4" style="color: #d97706;"></i>
+                    <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px; background-color: #fef3c7; color: #b45309;">
+                        <i class="fas fa-hourglass-half fs-4"></i>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="col-lg-3 col-md-6 col-12">
-            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white" style="border-bottom: 4px solid #0ea5e9 !important;">
+        <div class="col-md-4 col-12">
+            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white hover-scale" style="border-bottom: 4px solid #10b981 !important;">
                 <div class="card-body p-3 d-flex justify-content-between align-items-center">
                     <div>
-                        <small class="text-info fw-bold text-uppercase">3. งานพร้อมตั้งเบิก</small>
-                        <h3 class="fw-bold mb-0 text-dark mt-1">{{ kpi_claimable }} <small class="text-muted" style="font-size: 0.8rem;">งาน</small></h3>
+                        <small class="fw-bold text-uppercase" style="color: #059669;">3. ประวัติผลงานที่อนุมัติแล้ว</small>
+                        <h3 class="fw-bold mb-0 text-dark mt-1">{{ kpi_history_total }} <small class="text-muted" style="font-size: 0.8rem;">งาน</small></h3>
                     </div>
-                    <div class="bg-info bg-opacity-10 text-info rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px;">
-                        <i class="fas fa-money-check-alt fs-4"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-lg-3 col-md-6 col-12">
-            <div class="card border-0 shadow-sm h-100 rounded-4 bg-white" style="border-bottom: 4px solid #10b981 !important;">
-                <div class="card-body p-3 d-flex justify-content-between align-items-center">
-                    <div>
-                        <small class="text-success fw-bold text-uppercase">4. ประวัติส่งงานแล้ว</small>
-                        <h3 class="fw-bold mb-0 text-dark mt-1">{{ kpi_history }} <small class="text-muted" style="font-size: 0.8rem;">งาน</small></h3>
-                    </div>
-                    <div class="bg-success bg-opacity-10 text-success rounded-circle d-flex align-items-center justify-content-center" style="width: 50px; height: 50px;">
-                        <i class="fas fa-check-circle fs-4"></i>
+                    <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px; background-color: #d1fae5; color: #047857;">
+                        <i class="fas fa-folder-open fs-4"></i>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 🌟 ตารางคิวงานตะกร้ากลาง (ให้พนักงานกดรับงาน) -->
-    <div class="row">
-        <div class="col-12">
-            <div class="card border-0 shadow-sm rounded-4 bg-white">
-                <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-inbox me-2 text-primary"></i>ตะกร้างานเข้า (รอดำเนินการ: {{ pending_count }} งาน)</h6>
-                </div>
-                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+    <!-- 🌟 ระบบ Tabs สำหรับพนักงาน -->
+    <ul class="nav nav-pills mb-4 gap-2" id="staff-blueprint-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active rounded-pill px-4 fw-bold shadow-sm" id="todo-tab" data-bs-toggle="pill" data-bs-target="#todo" type="button" role="tab">
+                <i class="fas fa-inbox me-1 text-info"></i> 1. งานที่ได้รับมอบหมาย ({{ kpi_waiting_blueprint }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill px-4 fw-bold shadow-sm" id="submitted-tab" data-bs-toggle="pill" data-bs-target="#submitted" type="button" role="tab">
+                <i class="fas fa-paper-plane me-1 text-warning"></i> 2. งานที่ส่งรอหัวหน้าตรวจ ({{ kpi_waiting_bom }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill px-4 fw-bold shadow-sm" id="history-tab" data-bs-toggle="pill" data-bs-target="#history" type="button" role="tab">
+                <i class="fas fa-history me-1 text-success"></i> 3. ประวัติแบบที่ออกไปแล้ว
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="staff-blueprint-tabContent">
+
+        <!-- 🎯 Tab 1: งานที่ได้รับมอบหมาย -->
+        <div class="tab-pane fade show active" id="todo" role="tabpanel">
+            <div class="card border-0 shadow-sm rounded-4 bg-white" style="border-top: 4px solid #2563eb !important;">
+                <div class="table-responsive" style="max-height: 550px; overflow-y: auto;">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="bg-light text-secondary small text-uppercase sticky-top">
                             <tr>
-                                <th class="ps-4">วันที่รับเรื่อง</th>
-                                <th>ชื่อลูกค้า / โปรเจกต์</th>
-                                <th>เซลส์ผู้ของาน</th>
-                                <th>สถานะปัจจุบัน</th>
-                                <th class="text-center text-primary fw-bold">พื้นที่ทำงาน</th>
+                                <th class="ps-4">ประเภท / เลขที่เอกสาร</th>
+                                <th>แบบบ้าน / ลูกค้า</th>
+                                <th>บรีฟรายละเอียดจากเซลส์</th>
+                                <th class="text-center">ความคืบหน้า</th>
+                                <th class="text-center pe-4">เข้าพื้นที่ทำงาน</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {% for job in pending_jobs %}
+                            <!-- 1. คำขอออกแบบจากใบเสนอราคา (BPR) -->
+                            {% for bpr in bpr_waiting_design %}
                             <tr>
-                                <td class="ps-4 text-muted small">{{ job.start_date|date:"d/m/Y" }}</td>
-                                <td>
-                                    <h6 class="mb-0 fw-bold text-dark">{{ job.product.name }}</h6>
-                                    <small class="text-muted"><i class="fas fa-user text-secondary me-1"></i> {{ job.customer_name|default:"-" }}</small><br>
-                                    <span class="badge bg-dark mt-1">{{ job.code }}</span>
+                                <td class="ps-4">
+                                    <span class="badge text-white mb-1" style="background-color: #7c3aed;">ประเมินก่อนมัดจำ</span>
+                                    <div class="fw-bold text-dark">{{ bpr.code }}</div>
+                                    <small class="text-muted">อ้างอิง {{ bpr.quotation.code }}</small>
                                 </td>
                                 <td>
-                                    <span class="fw-bold text-dark">{{ job.salesperson.name|default:"ไม่ระบุ" }}</span><br>
-                                    <small class="text-muted">({{ job.salesperson.branch.name|default:"-" }})</small>
+                                    <div class="fw-bold text-dark">{{ bpr.custom_model_name }}</div>
+                                    <small class="text-muted">ลูกค้า: {{ bpr.quotation.customer_name|default:"-" }}</small>
+                                    <div class="small" style="color: #0284c7;">เซลส์: {{ bpr.requested_by.first_name|default:"-" }}</div>
                                 </td>
-                                <td>
-                                    {% if job.status == 'WAITING_BLUEPRINT' %}
-                                        <span class="badge bg-primary rounded-pill px-3"><i class="fas fa-pen-nib me-1"></i> รอเขียนแบบ</span>
-                                    {% else %}
-                                        <span class="badge bg-warning text-dark rounded-pill px-3"><i class="fas fa-calculator me-1"></i> รอถอดต้นทุน (BOM)</span>
+                                <td style="max-width: 300px;">
+                                    {% if bpr.status == 'REJECTED' and bpr.reject_reason %}
+                                        <div class="p-2 rounded-2 mb-1 small fw-bold" style="background-color: #fef2f2; color: #b91c1c; border-left: 3px solid #ef4444;">
+                                            <i class="fas fa-exclamation-circle me-1"></i> หัวหน้าตีกลับ: {{ bpr.reject_reason }}
+                                        </div>
                                     {% endif %}
+                                    <div class="sales-note-snippet p-2 rounded-2 text-dark">
+                                        <div>{{ bpr.sales_brief|truncatechars:110 }}</div>
+                                        <div class="d-flex justify-content-end mt-2">
+                                            <button type="button" onclick="openBprChatModal({{ bpr.id }});" class="btn btn-sm rounded-pill fw-bold px-3 text-white shadow-sm" style="background-color: #0284c7; font-size: 0.72rem;">
+                                                <i class="fas fa-comments me-1"></i> แชทกับเซลส์ (<span class="js-chat-count-{{ bpr.id }}">{{ bpr.chat_messages.count }}</span>)
+                                            </button>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="text-center">
-                                    <!-- 🌟 ปุ่มพาเข้าหน้า Workspace เดิม (ดึง BOM ได้อย่างปลอดภัย) -->
-                                    <a href="{% url 'blueprint_workspace' job.id %}" class="btn btn-primary rounded-pill fw-bold shadow-sm px-4">
-                                        <i class="fas fa-tools me-1"></i> เปิดพื้นที่ทำงาน
+                                    <div class="d-flex flex-column gap-1 align-items-center">
+                                        {% if bpr.blueprint_file %}
+                                            <span class="badge rounded-pill px-3" style="background-color: #dcfce7; color: #15803d;">แนบแบบแล้ว</span>
+                                        {% else %}
+                                            <span class="badge rounded-pill px-3" style="background-color: #f1f5f9; color: #475569;">รอแนบแบบ</span>
+                                        {% endif %}
+                                        <span class="badge rounded-pill px-3" style="background-color: #e0f2fe; color: #0369a1;">BOM: {{ bpr.bom_items.count }} รายการ</span>
+                                    </div>
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_request_workspace' bpr.id %}" class="btn text-white rounded-pill fw-bold shadow-sm px-4" style="background-color: #7c3aed;">
+                                        <i class="fas fa-drafting-compass me-1"></i> วาดแบบ & ประเมิน BOM
                                     </a>
                                 </td>
                             </tr>
-                            {% empty %}
-                            <tr><td colspan="5" class="text-center py-5 text-muted">เก่งมาก! วันนี้คุณเคลียร์งานหมดแล้ว 🎉</td></tr>
                             {% endfor %}
+
+                            <!-- 2. ใบงานสั่งผลิตจริง (JOB) -->
+                            {% for job in waiting_blueprint_jobs %}
+                            <tr>
+                                <td class="ps-4">
+                                    <span class="badge bg-primary mb-1">ใบสั่งผลิตจริง</span>
+                                    <div class="fw-bold text-dark">{{ job.code }}</div>
+                                    <small class="text-muted">{{ job.start_date|date:"d/m/Y" }}</small>
+                                </td>
+                                <td>
+                                    <div class="fw-bold text-dark">{{ job.product.name }}</div>
+                                    <small class="text-muted">ลูกค้า: {{ job.customer_name|default:"-" }}</small>
+                                    <div class="small" style="color: #0284c7;">เซลส์: {{ job.salesperson.name|default:"-" }}</div>
+                                </td>
+                                <td style="max-width: 300px;">
+                                    {% with latest_log=job.blueprint_logs.first %}
+                                        {% if latest_log and "ตีกลับ" in latest_log.action %}
+                                            <div class="p-2 rounded-2 mb-1 small fw-bold" style="background-color: #fef2f2; color: #b91c1c; border-left: 3px solid #ef4444;">
+                                                <i class="fas fa-exclamation-circle me-1"></i> {{ latest_log.action|truncatechars:90 }}
+                                            </div>
+                                        {% endif %}
+                                    {% endwith %}
+                                    <div class="sales-note-snippet p-2 rounded-2 text-dark">{{ job.note|default:"สั่งทำตามแบบมาตรฐาน"|truncatechars:100 }}</div>
+                                </td>
+                                <td class="text-center">
+                                    <div class="d-flex flex-column gap-1 align-items-center">
+                                        {% if job.blueprint_file %}
+                                            <span class="badge rounded-pill px-3" style="background-color: #dcfce7; color: #15803d;">แนบแบบแล้ว</span>
+                                        {% else %}
+                                            <span class="badge rounded-pill px-3" style="background-color: #f1f5f9; color: #475569;">รอแนบแบบ</span>
+                                        {% endif %}
+                                        <span class="badge rounded-pill px-3" style="background-color: #e0f2fe; color: #0369a1;">BOM: {{ job.materials.count }} รายการ</span>
+                                    </div>
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_workspace' job.id %}" class="btn btn-bom-hub rounded-pill fw-bold shadow-sm px-4">
+                                        <i class="fas fa-drafting-compass me-1"></i> โหลดแบบ & ใส่ BOM
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                            {% if not bpr_waiting_design and not waiting_blueprint_jobs %}
+                            <tr>
+                                <td colspan="5" class="text-center py-5 text-muted">
+                                    <i class="fas fa-check-circle fa-3x text-success opacity-50 mb-3"></i>
+                                    <h6 class="fw-bold mb-0">ยังไม่มีงานใหม่ที่หัวหน้ามอบหมายให้คุณในขณะนี้</h6>
+                                </td>
+                            </tr>
+                            {% endif %}
                         </tbody>
                     </table>
                 </div>
             </div>
         </div>
+
+        <!-- 🎯 Tab 2: งานที่ส่งรอหัวหน้าตรวจ -->
+        <div class="tab-pane fade" id="submitted" role="tabpanel">
+            <div class="card border-0 shadow-sm rounded-4 bg-white" style="border-top: 4px solid #d97706 !important;">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light text-secondary small text-uppercase">
+                            <tr>
+                                <th class="ps-4">รหัสเอกสาร</th>
+                                <th>แบบบ้าน / ลูกค้า</th>
+                                <th class="text-center">สถานะ</th>
+                                <th class="text-center pe-4">เปิดดู / อัปเดต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for bpr in bpr_waiting_review %}
+                            <tr>
+                                <td class="ps-4">
+                                    <span class="badge text-white" style="background-color: #7c3aed;">{{ bpr.code }}</span>
+                                    <div class="small text-muted">{{ bpr.quotation.code }}</div>
+                                </td>
+                                <td>
+                                    <div class="fw-bold text-dark">{{ bpr.custom_model_name }}</div>
+                                    <small class="text-muted">{{ bpr.quotation.customer_name|default:"-" }}</small>
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge rounded-pill px-3 py-1" style="background-color: #fef3c7; color: #b45309;">รอหัวหน้าตรวจ ({{ bpr.bom_items.count }} รายการ)</span>
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_request_workspace' bpr.id %}" class="btn btn-sm btn-outline-dark rounded-pill fw-bold px-3">เปิดดู</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                            {% for job in waiting_approval_jobs %}
+                            <tr>
+                                <td class="ps-4"><span class="badge bg-dark">{{ job.code }}</span></td>
+                                <td>
+                                    <div class="fw-bold text-dark">{{ job.product.name }}</div>
+                                    <small class="text-muted">{{ job.customer_name|default:"-" }}</small>
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge rounded-pill px-3 py-1" style="background-color: #fef3c7; color: #b45309;">รอหัวหน้าตรวจ ({{ job.materials.count }} รายการ)</span>
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_workspace' job.id %}" class="btn btn-sm btn-outline-dark rounded-pill fw-bold px-3">เปิดดู</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                            {% if not bpr_waiting_review and not waiting_approval_jobs %}
+                            <tr><td colspan="4" class="text-center py-5 text-muted">ไม่มีงานที่กำลังรอหัวหน้าตรวจสอบ</td></tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🎯 Tab 3: ประวัติแบบที่ออกไปแล้ว -->
+        <div class="tab-pane fade" id="history" role="tabpanel">
+            <div class="card border-0 shadow-sm rounded-4 bg-white" style="border-top: 4px solid #10b981 !important;">
+                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light text-secondary small text-uppercase sticky-top">
+                            <tr>
+                                <th class="ps-4">วันที่อนุมัติ</th>
+                                <th>เลขที่เอกสาร</th>
+                                <th>แบบบ้าน / ลูกค้า</th>
+                                <th class="text-center">ไฟล์แบบแปลน</th>
+                                <th class="text-center pe-4">รายละเอียด</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for bpr in bpr_history %}
+                            <tr>
+                                <td class="ps-4 text-muted small">{{ bpr.approved_at|date:"d/m/Y H:i" }}</td>
+                                <td><span class="badge text-white" style="background-color: #7c3aed;">{{ bpr.code }}</span></td>
+                                <td>
+                                    <div class="fw-bold text-dark">{{ bpr.custom_model_name }}</div>
+                                    <small class="text-muted">{{ bpr.quotation.customer_name|default:"-" }}</small>
+                                </td>
+                                <td class="text-center">
+                                    {% if bpr.blueprint_file %}
+                                        <a href="{{ bpr.blueprint_file.url }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill px-3"><i class="fas fa-file-pdf me-1"></i> ดูแบบ</a>
+                                    {% else %}-{% endif %}
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_request_workspace' bpr.id %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">ดู BOM</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                            {% for job in history_jobs %}
+                            <tr>
+                                <td class="ps-4 text-muted small">{{ job.blueprint_approved_at|date:"d/m/Y H:i" }}</td>
+                                <td><span class="badge bg-dark">{{ job.code }}</span></td>
+                                <td>
+                                    <div class="fw-bold text-dark">{{ job.product.name }}</div>
+                                    <small class="text-muted">{{ job.customer_name|default:"-" }}</small>
+                                </td>
+                                <td class="text-center">
+                                    {% if job.blueprint_file %}
+                                        <a href="{{ job.blueprint_file.url }}" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill px-3"><i class="fas fa-file-pdf me-1"></i> ดูแบบ</a>
+                                    {% else %}-{% endif %}
+                                </td>
+                                <td class="text-center pe-4">
+                                    <a href="{% url 'blueprint_workspace' job.id %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">ดู BOM</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                            {% if not bpr_history and not history_jobs %}
+                            <tr><td colspan="5" class="text-center py-5 text-muted">ยังไม่มีประวัติผลงานที่อนุมัติแล้ว</td></tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
     </div>
 </div>
+{% include 'manufacturing/includes/bpr_chat_modal.html' %}
+{% include 'manufacturing/includes/blueprint_chat_center.html' %}
 {% endblock %}

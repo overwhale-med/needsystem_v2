@@ -9,7 +9,7 @@
 <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/daterangepicker/daterangepicker.css" />
 
 <style>
-    {% if not request.user.is_superuser and request.user.groups.all.0.name != "Executive" %}
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
     /* 🌟 ซ่อนเมนูเฉพาะ Manager ปกติ แต่ Admin และ Executive จะเห็นเมนูตามเดิม */
     .navbar-nav { display: none !important; }
     {% endif %}
@@ -48,6 +48,17 @@
 
         <!-- 🌟 กลุ่มปุ่มฝั่งขวา -->
         <div class="d-flex gap-2 flex-wrap justify-content-end">
+            <!-- 🌟 ปุ่มกระดิ่งแจ้งเตือนข้อความแชท (แบบแปลน & ปรึกษาราคา) 🌟 -->
+            <button type="button" id="dash-chat-bell-btn"
+                    class="btn rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center position-relative"
+                    style="background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); color: #ffffff; border: none;"
+                    data-bs-toggle="modal" data-bs-target="#dashboardChatCenterModal">
+                <i class="fas fa-comments me-2"></i> ข้อความแชท
+                <span id="dash-chat-unread-badge"
+                      class="badge bg-danger text-white rounded-pill ms-2 px-2 py-1 shadow-sm"
+                      style="display: none; font-size: 0.75rem;">0</span>
+            </button>
+
             <a href="{% url 'crm_board' %}" class="btn btn-quick-info rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-headset me-2"></i> ระบบ CRM
             </a>
@@ -62,7 +73,7 @@
             </a>
             {% endif %}
 
-            {% if request.user.is_superuser or request.user.groups.all.0.name == "Executive" %}
+            {% if request.user.is_superuser or "Executive" in request.user.groups.all|stringformat:"s" %}
             <a href="{% url 'sales_timeline' %}" class="btn btn-quick-primary rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-calendar-alt me-2"></i> Timeline งานผลิต
             </a>
@@ -151,6 +162,7 @@
                 </div>
             </div>
         </div>
+    </div> <!-- 🌟 เติมบรรทัดนี้เพื่อปิด row ของกล่องค้นหาครับ -->
 
     <div class="row mb-4">
         <div class="col-12">
@@ -273,6 +285,10 @@
             mainChart.data.datasets[0].data = data.chart_data;
             mainChart.update();
 
+            if (typeof updateDashboardChatBell === 'function') {
+                updateDashboardChatBell(data);
+            }
+
             let html = '';
             data.recent_sales.forEach(i => {
                 let badge = i.is_pos ? '<span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem">POS</span>' : '<span class="badge bg-info text-dark ms-1" style="font-size:0.6rem">INV</span>';
@@ -290,4 +306,5 @@
 
     setInterval(fetchDashboardData, 60000);
 </script>
+{% include 'sales/includes/dashboard_chat_center.html' %}
 {% endblock %}

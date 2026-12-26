@@ -2,34 +2,73 @@
 {% load humanize %}
 
 {% block content %}
-<div class="container-fluid py-4 px-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
-        <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-clipboard-list text-primary me-2"></i>รายละเอียดใบเตรียมสั่งซื้อ: <span class="text-success">{{ ppo.code }}</span></h4>
-            <p class="text-muted small mb-0">ระบบจัดสรรร้านค้าและแบ่งยอดสั่งซื้อวัตถุดิบ (Multi-sourcing)</p>
-        </div>
-        <div class="text-end">
-            <a href="{% url 'print_ppo_document' ppo.id %}" target="_blank" class="btn btn-outline-info rounded-pill px-4 mb-2 shadow-sm me-2">
-                <i class="fas fa-print me-2"></i> พิมพ์ใบเตรียมสั่งซื้อ
-            </a>
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
 
-            <a href="{% url 'ppo_list' %}" class="btn btn-outline-secondary rounded-pill px-4 mb-2 shadow-sm">
-                <i class="fas fa-arrow-left me-2"></i> กลับหน้ารายการ
+    .hover-scale { transition: transform 0.2s; }
+    .hover-scale:hover { transform: translateY(-2px); }
+    .form-control:disabled, .form-select:disabled { background-color: #f8f9fa; border-color: #e9ecef; }
+</style>
+
+<div class="container-fluid py-4 px-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+        <div>
+            <h3 class="fw-bold mb-1 text-dark">
+                <i class="fas fa-clipboard-list text-primary me-2"></i>จัดสรรร้านค้า & ออกใบสั่งซื้อ (PPO): <span class="text-success">{{ ppo.code }}</span>
+            </h3>
+            <p class="text-muted small mb-0">
+                อ้างอิงใบสั่งผลิต:
+                {% for j in jobs %}
+                    <span class="badge bg-dark me-1">{{ j.code }} ({{ j.product.name }})</span>
+                {% empty %}
+                    <span>-</span>
+                {% endfor %}
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a href="{% url 'print_ppo_document' ppo.id %}" target="_blank" class="btn btn-outline-info rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-print me-1"></i> พิมพ์ใบเตรียมสั่งซื้อ
             </a>
-            <div class="fw-bold text-dark bg-white rounded-pill px-4 py-2 border shadow-sm">
-                ยอดประเมินรวม: <span class="text-danger fs-5 ms-2">{{ grand_total|floatformat:2|intcomma }}</span> บาท
-            </div>
+            <a href="{% url 'ppo_list' %}" class="btn btn-outline-dark rounded-pill px-4 fw-bold shadow-sm bg-white">
+                <i class="fas fa-list me-1"></i> รายการ PPO ทั้งหมด
+            </a>
+            <a href="/manufacturing/purchasing/dashboard/" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับกระดานจัดซื้อ
+            </a>
         </div>
     </div>
 
     {% if created_pos %}
-    <div class="alert alert-success border border-success rounded-4 mb-4 shadow-sm">
-        <h6 class="fw-bold text-success mb-2"><i class="fas fa-check-circle me-2"></i>ใบสั่งซื้อ (PO) ที่สร้างจากรายการนี้แล้ว:</h6>
+    <div class="p-3 bg-success bg-opacity-10 border border-success rounded-4 mb-4 shadow-sm">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h6 class="fw-bold text-success mb-0"><i class="fas fa-check-circle me-2"></i>ใบสั่งซื้อ (PO) ที่สร้างจากเอกสาร PPO ใบนี้แล้ว ({{ created_pos|length }} ใบ):</h6>
+            <a href="{% url 'po_list' %}?q={{ ppo.code }}" class="btn btn-sm btn-success rounded-pill px-3 fw-bold">
+                ไปหน้าจัดการ / อนุมัติ PO <i class="fas fa-arrow-right ms-1"></i>
+            </a>
+        </div>
         <div class="d-flex flex-wrap gap-2">
             {% for po in created_pos %}
-                <a href="{% url 'po_edit' po.id %}" class="badge bg-white text-dark border border-success shadow-sm px-3 py-2 text-decoration-none hover-scale">
-                    <i class="fas fa-file-invoice text-success me-1"></i> {{ po.code }} <span class="opacity-50 mx-1">|</span> <span class="text-muted">{{ po.supplier.name|truncatechars:20 }}</span>
-                </a>
+                <div class="bg-white border border-success rounded-pill px-3 py-1 shadow-sm d-inline-flex align-items-center gap-2">
+                    <a href="{% url 'po_edit' po.id %}" class="fw-bold text-dark text-decoration-none">
+                        <i class="fas fa-file-invoice text-success me-1"></i>{{ po.code }}
+                    </a>
+                    <span class="text-muted small">| {{ po.supplier.name|default:"-"|truncatechars:22 }} (฿{{ po.total_amount|floatformat:2|intcomma }})</span>
+                    {% if po.status == 'DRAFT' %}
+                        <span class="badge bg-warning text-dark rounded-pill">รออนุมัติ</span>
+                        {% if is_approver %}
+                        <a href="{% url 'po_approve' po.id %}" class="badge bg-success text-white text-decoration-none rounded-pill px-2 py-1" onclick="return confirm('อนุมัติใบสั่งซื้อ {{ po.code }} ทันทีใช่หรือไม่?');">
+                            <i class="fas fa-check me-1"></i>กดอนุมัติ
+                        </a>
+                        {% endif %}
+                    {% elif po.status == 'APPROVED' %}
+                        <span class="badge bg-success rounded-pill">อนุมัติแล้ว</span>
+                        <a href="{% url 'po_print' po.id %}" target="_blank" class="text-primary small fw-bold text-decoration-none"><i class="fas fa-print"></i> พิมพ์</a>
+                    {% endif %}
+                </div>
             {% endfor %}
         </div>
     </div>
@@ -40,16 +79,17 @@
         <input type="hidden" name="order_data" id="orderDataInput">
 
         <div class="card shadow-sm border-0 rounded-4 mb-4 overflow-hidden bg-white">
-            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
-                <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-cubes text-primary me-2"></i>รายการวัตถุดิบที่ต้องการ</h6>
-                <!-- 🌟 [FIXED] เช็คสถานะก่อนแสดงปุ่มด้านบน -->
+            <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-cubes text-primary me-2"></i>รายการวัตถุดิบจาก BOM (ระบบหักลบสต็อกที่มีในคลังให้อัตโนมัติแล้ว)</h6>
+                </div>
                 {% if is_fully_ordered %}
-                    <button type="button" class="btn btn-secondary rounded-pill px-4 fw-bold shadow-sm" disabled>
-                        <i class="fas fa-check-circle me-2"></i> เปิดใบสั่งซื้อครบแล้ว
-                    </button>
+                    <span class="badge bg-success rounded-pill px-4 py-2 fs-6 shadow-sm">
+                        <i class="fas fa-check-circle me-1"></i> สั่งซื้อ / มีสต็อกครบทุกรายการแล้ว
+                    </span>
                 {% else %}
-                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" onclick="submitPOs()">
-                        <i class="fas fa-magic me-2"></i> สั่งสร้างใบสั่งซื้อ (PO) อัตโนมัติ
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm js-submit-po-btn" onclick="submitPOs(this)">
+                        <i class="fas fa-magic me-2"></i> สั่งสร้างใบสั่งซื้อ (PO) แยกตามร้านค้าอัตโนมัติ
                     </button>
                 {% endif %}
             </div>
@@ -58,259 +98,183 @@
                 <table class="table table-hover align-middle mb-0" id="materialsTable">
                     <thead class="bg-light small text-secondary text-uppercase">
                         <tr>
-                            <th class="ps-4 py-3">วัตถุดิบ</th>
-                            <th class="text-center py-3">ต้องการรวม</th>
-                            <th class="text-center py-3">ค้างสั่งซื้อ</th>
-                            <th class="py-3" style="width: 150px;">ระบุยอดสั่งซื้อ</th>
-                            <th class="py-3" style="width: 250px;">ร้านค้า (Supplier)</th>
+                            <th class="ps-4 py-3">รหัส / ชื่อวัตถุดิบ</th>
+                            <th class="text-center py-3">ใช้ทั้งหมด</th>
+                            <th class="text-center py-3 text-success">มีในคลัง</th>
+                            <th class="text-center py-3 text-primary">เปิด PO แล้ว</th>
+                            <th class="text-center py-3 text-danger">ต้องสั่งเพิ่ม</th>
+                            <th class="py-3" style="width: 145px;">ยอดสั่งซื้อจริง</th>
+                            <th class="py-3" style="width: 240px;">เลือกร้านค้า (Supplier)</th>
                             <th class="py-3" style="width: 130px;">ราคา/หน่วย</th>
-                            <th class="text-end py-3">รวมเป็นเงิน</th>
-                            <th class="text-center pe-4 py-3">จัดการ</th>
+                            <th class="text-end py-3">รวมเงินสั่งซื้อ</th>
+                            <th class="text-center pe-4 py-3">แบ่งร้าน</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for item in materials_list %}
-                        <!-- 🌟 [FIXED] ถอดคลาส opacity-50 ออก และใส่สีเขียวอ่อนๆ ให้รู้ว่าของครบแล้วแทน -->
                         <tr class="material-row {% if item.remaining == 0 %}bg-success bg-opacity-10{% endif %}" data-id="{{ item.id }}">
                             <td class="ps-4">
                                 <div class="fw-bold text-dark">{{ item.name }}</div>
                                 <small class="text-muted">{{ item.code }}</small>
                             </td>
-                            <td class="text-center fw-bold text-dark total-needed-val" data-val="{{ item.needed }}">{{ item.needed|floatformat:2|intcomma }}</td>
+                            <td class="text-center fw-bold text-dark">{{ item.needed|floatformat:2|intcomma }}</td>
+                            <td class="text-center fw-bold text-success">{{ item.in_stock|floatformat:2|intcomma }}</td>
+                            <td class="text-center fw-bold text-primary">{{ item.ordered|floatformat:2|intcomma }}</td>
                             <td class="text-center fw-bold {% if item.remaining > 0 %}text-danger{% else %}text-success{% endif %}">
                                 {{ item.remaining|floatformat:2|intcomma }}
-                                {% if item.remaining == 0 %}<i class="fas fa-check ms-1"></i>{% endif %}
+                                {% if item.remaining == 0 %}<i class="fas fa-check-circle ms-1"></i>{% endif %}
                             </td>
 
                             <td>
                                 <input type="number" class="form-control text-center fw-bold text-primary order-qty border-primary"
-                                       value="{{ item.remaining }}" min="0" step="0.01" oninput="calcRow(this)"
-                                       {% if item.remaining == 0 %}disabled{% endif %}>
+                                       value="{{ item.remaining|floatformat:2 }}" min="0" step="0.01" oninput="calcRow(this)">
                             </td>
 
                             <td>
-                                <select class="form-select order-supplier border-primary" onchange="updateCost(this)" {% if item.remaining == 0 %}disabled{% endif %}>
+                                <select class="form-select order-supplier border-primary" onchange="updateCost(this)">
                                     <option value="">-- เลือกร้านค้า --</option>
-
                                     {% if item.suppliers %}
-                                        <optgroup label="ร้านค้าที่ผูกไว้">
+                                        <optgroup label="ร้านค้าประจำที่ผูกไว้">
                                         {% for sup in item.suppliers %}
                                             <option value="{{ sup.id }}" data-cost="{{ sup.cost }}" {% if sup.is_default %}selected{% endif %}>{{ sup.name }}</option>
                                         {% endfor %}
                                         </optgroup>
                                     {% endif %}
-
                                     <optgroup label="รายชื่อร้านค้าทั้งหมด">
                                         {% for sup in all_suppliers %}
-                                            <option value="{{ sup.id }}" data-cost="0">{{ sup.name }}</option>
+                                            <option value="{{ sup.id }}" data-cost="{{ item.cost }}">{{ sup.name }}</option>
                                         {% endfor %}
                                     </optgroup>
                                 </select>
                             </td>
 
                             <td>
-                                <!-- 🌟 [FIXED] เปลี่ยนเป็น text และใส่ intcomma เพื่อแสดงลูกน้ำ -->
                                 <input type="text" class="form-control text-end order-cost"
-                                       value="{{ item.cost|floatformat:2|intcomma }}" oninput="calcRow(this)"
-                                       {% if item.remaining == 0 %}disabled{% endif %}>
+                                       value="{{ item.cost|floatformat:2|intcomma }}" oninput="calcRow(this)">
                             </td>
 
-                            <!-- 🌟 [FIXED] คำนวณมูลค่าตั้งต้นจากยอด "ต้องการรวม" เพื่อให้ดูประวัติย้อนหลังได้ -->
-                            <td class="text-end fw-bold text-success fs-6 row-total">0.00</td>
+                            <td class="text-end fw-bold text-primary fs-6 row-total">0.00</td>
 
                             <td class="text-center pe-4">
-                                <button type="button" class="btn btn-sm btn-outline-info rounded-circle btn-split" onclick="splitRow(this)" {% if item.remaining == 0 %}disabled{% endif %} title="แบ่งสั่งร้านอื่น">
+                                <button type="button" class="btn btn-sm btn-outline-info rounded-circle btn-split" onclick="splitRow(this)" title="แบ่งสั่งร้านอื่นเพิ่ม">
                                     <i class="fas fa-plus"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle d-none btn-remove" onclick="removeRow(this)" title="ลบแถวนี้">
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle d-none btn-remove" onclick="removeRow(this)" title="ลบแถวที่แบ่ง">
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="8" class="text-center py-5 text-muted"><i class="fas fa-box-open fa-3x mb-3 opacity-25"></i><br>ไม่มีรายการวัตถุดิบ</td></tr>
+                        <tr><td colspan="10" class="text-center py-5 text-muted"><i class="fas fa-box-open fa-3x mb-3 opacity-25"></i><br>ไม่มีรายการวัตถุดิบในใบงานนี้</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-            
-            <!-- 🌟 [FIXED] ปรับแต่งโซนปุ่มด้านล่างขวา (เหลือแค่ 2 ปุ่มหลัก) 🌟 -->
-            <div class="card-footer bg-light py-3 border-top-0 d-flex justify-content-end align-items-center flex-wrap gap-2">
 
-                <!-- 🌟 [NEW] ปุ่มเรียกหน้าต่าง Modal โชว์รายชื่อ PO ทั้งหมด 🌟 -->
-                {% if created_pos %}
-                <button type="button" class="btn btn-outline-primary rounded-pill px-4 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#poListModal">
-                    <i class="fas fa-list-ol me-2"></i> แสดงรายการใบสั่งซื้อ ({{ created_pos|length }} ใบ)
-                </button>
-                {% endif %}
-
-                <!-- 🌟 ถ้ายังสั่งของไม่ครบ ถึงจะให้กดสร้าง PO ได้ -->
-                {% if not is_fully_ordered %}
-                    <button type="button" class="btn btn-primary rounded-pill px-5 fw-bold shadow-lg py-3 ms-3" onclick="submitPOs()">
-                        <i class="fas fa-magic me-2"></i> สร้างใบสั่งซื้อ (PO) ส่วนที่เหลือ
+            <div class="card-footer bg-light py-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="fw-bold text-dark">
+                    ยอดสั่งซื้อรอบนี้รวมสุทธิ: <span id=" grandOrderNow" class="text-danger fs-4 ms-2">฿0.00</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary rounded-pill px-5 fw-bold shadow py-2 js-submit-po-btn" onclick="submitPOs(this)">
+                        <i class="fas fa-magic me-2"></i> ยืนยันสร้างใบสั่งซื้อ (PO) ตามที่ระบุ
                     </button>
-                {% endif %}
-
+                </div>
             </div>
         </div>
     </form>
 </div>
 
-<!-- 🌟 [NEW] หน้าต่างป๊อปอัป (Modal) แสดงรายชื่อใบสั่งซื้อ 🌟 -->
-{% if created_pos %}
-<div class="modal fade" id="poListModal" tabindex="-1" aria-labelledby="poListModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
-        <div class="modal-content rounded-4 border-0 shadow-lg">
-            <div class="modal-header bg-primary text-white rounded-top-4 border-0">
-                <h5 class="modal-title fw-bold" id="poListModalLabel">
-                    <i class="fas fa-file-invoice me-2"></i> รายการใบสั่งซื้อ (PO) 
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="bg-light text-secondary small text-uppercase">
-                            <tr>
-                                <th class="ps-4 py-3">เลขที่ใบสั่งซื้อ (PO)</th>
-                                <th class="py-3">ร้านค้า (Supplier)</th>
-                                <th class="text-center py-3">สถานะ</th>
-                                <th class="text-end pe-4 py-3">ยอดเงินสุทธิ</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for po in created_pos %}
-                            <tr>
-                                <td class="ps-4 fw-bold">
-                                    <a href="{% url 'po_print' po.id %}" target="_blank" class="text-decoration-none d-flex align-items-center">
-                                        {{ po.code }} <i class="fas fa-external-link-alt ms-2 small"></i>
-                                    </a>
-                                </td>
-                                <td>{{ po.supplier.name|default:"-" }}</td>
-                                <td class="text-center">
-                                    {% if po.status == 'APPROVED' %}
-                                        <span class="badge bg-success rounded-pill px-3 py-2"><i class="fas fa-check-circle me-1"></i> อนุมัติแล้ว</span>
-                                    {% elif po.status == 'DRAFT' %}
-                                        <span class="badge bg-warning text-dark rounded-pill px-3 py-2"><i class="fas fa-hourglass-half me-1"></i> ร่าง</span>
-                                    {% else %}
-                                        <span class="badge bg-secondary rounded-pill px-3 py-2">{{ po.get_status_display }}</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-end pe-4 fw-bold text-primary">{{ po.total_amount|floatformat:2|intcomma }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            <div class="modal-footer border-top-0 bg-light rounded-bottom-4">
-                <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
-            </div>
-        </div>
-    </div>
-</div>
-{% endif %}
-
-<style>
-    .hover-scale { transition: transform 0.2s; }
-    .hover-scale:hover { transform: translateY(-3px); }
-    .form-control:disabled, .form-select:disabled { background-color: #f8f9fa; border-color: #e9ecef; }
-</style>
-
 <script>
-    // คำนวณยอดรวมตอนโหลดหน้าเว็บ
     document.addEventListener("DOMContentLoaded", function() {
         document.querySelectorAll('.order-qty').forEach(el => calcRow(el));
     });
 
-    // อัปเดตราคาอัตโนมัติเมื่อเปลี่ยน Dropdown ร้านค้า
     function updateCost(selectEl) {
         const selectedOption = selectEl.options[selectEl.selectedIndex];
         const cost = selectedOption.getAttribute('data-cost');
-        if (cost && parseFloat(cost) > 0) {
+        if (cost !== null && cost !== "" && parseFloat(cost) > 0) {
             const row = selectEl.closest('tr');
-            // 🌟 [FIXED] แปลงตัวเลขให้มีลูกน้ำก่อนแสดงผล
             row.querySelector('.order-cost').value = parseFloat(cost).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             calcRow(selectEl);
         }
     }
 
-    // คำนวณยอดเงินรวม (อิงจากจำนวนที่ต้องการรวมทั้งหมด เพื่อให้ตรวจสอบประวัติได้)
     function calcRow(el) {
         const row = el.closest('tr');
-        // 🌟 ดึงค่าจาก attribute data-val ที่เราซ่อนไว้ในคอลัมน์ต้องการรวม
-        const totalNeeded = parseFloat(row.querySelector('.total-needed-val').getAttribute('data-val')) || 0;
-        // 🌟 [FIXED] ถอดลูกน้ำออกก่อนนำมาคูณ ป้องกันผลลัพธ์เป็น NaN
+        const qty = parseFloat(row.querySelector('.order-qty').value) || 0;
         const costRaw = row.querySelector('.order-cost').value.replace(/,/g, '');
         const cost = parseFloat(costRaw) || 0;
-        row.querySelector('.row-total').innerText = (totalNeeded * cost).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        row.querySelector('.row-total').innerText = (qty * cost).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        calcGrandOrderNow();
     }
 
-    // ฟังก์ชันทำซ้ำบรรทัด (สำหรับการแบ่งสั่งหลายร้าน)
+    function calcGrandOrderNow() {
+        let sum = 0;
+        document.querySelectorAll('.material-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('.order-qty').value) || 0;
+            const cost = parseFloat(row.querySelector('.order-cost').value.replace(/,/g, '')) || 0;
+            sum += (qty * cost);
+        });
+        const disp = document.getElementById(' grandOrderNow');
+        if (disp) disp.innerText = '฿' + sum.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+
     function splitRow(btn) {
         const row = btn.closest('tr');
         const newRow = row.cloneNode(true);
-
-        // รีเซ็ตค่าในบรรทัดใหม่
         newRow.querySelector('.order-qty').value = 0;
         newRow.querySelector('.row-total').innerText = '0.00';
         newRow.querySelector('.order-supplier').selectedIndex = 0;
-
-        // สลับปุ่ม จัดการ ให้ลบได้
         newRow.querySelector('.btn-split').classList.add('d-none');
         newRow.querySelector('.btn-remove').classList.remove('d-none');
-
         row.parentNode.insertBefore(newRow, row.nextSibling);
+        calcGrandOrderNow();
     }
 
-    // ลบบรรทัดที่แบ่งมา
     function removeRow(btn) {
         btn.closest('tr').remove();
+        calcGrandOrderNow();
     }
 
-    // กดปุ่มบันทึก (รวบรวม JSON ส่งไปหลังบ้าน)
-    function submitPOs() {
+    function submitPOs(btnEl) {
         let orderData = {};
         let isValid = true;
         let totalQtyToOrder = 0;
 
         document.querySelectorAll('.material-row').forEach(row => {
+            if (!isValid) return;
             let qty = parseFloat(row.querySelector('.order-qty').value) || 0;
-
             if (qty > 0) {
                 totalQtyToOrder += qty;
                 let supId = row.querySelector('.order-supplier').value;
                 let prodId = row.getAttribute('data-id');
-
-                // 🌟 [FIXED] ถอดลูกน้ำออกก่อนรวบรวมข้อมูลส่งไปให้หลังบ้านสร้าง PO
-                let costRaw = row.querySelector('.order-cost').value.replace(/,/g, '');
-                let cost = parseFloat(costRaw) || 0;
+                let cost = parseFloat(row.querySelector('.order-cost').value.replace(/,/g, '')) || 0;
 
                 if (!supId) {
-                    alert("⚠️ กรุณาเลือกร้านค้า สำหรับรายการที่ระบุจำนวนสั่งซื้อครับ");
+                    alert("⚠️ กรุณาเลือกร้านค้า (Supplier) สำหรับรายการที่มียอดสั่งซื้อมากกว่า 0 ครับ");
                     row.querySelector('.order-supplier').focus();
                     row.classList.add('table-warning');
-                    setTimeout(() => row.classList.remove('table-warning'), 2000);
+                    setTimeout(() => row.classList.remove('table-warning'), 2500);
                     isValid = false;
                     return;
                 }
-
                 if (!orderData[supId]) orderData[supId] = [];
                 orderData[supId].push({id: prodId, qty: qty, cost: cost});
             }
         });
 
         if (!isValid) return;
-        if (totalQtyToOrder === 0) {
-            alert("⚠️ กรุณาระบุจำนวนสั่งซื้ออย่างน้อย 1 รายการครับ");
+        if (totalQtyToOrder <= 0) {
+            alert("⚠️ กรุณาระบุยอดสั่งซื้อจริงอย่างน้อย 1 รายการครับ");
             return;
         }
 
-        if(confirm("ยืนยันระบบจัดการรวบรวมร้านค้า และสร้างใบสั่งซื้อ (PO) โดยอัตโนมัติ?")) {
-            // ซ่อนปุ่มโชว์หมุนๆ
-            event.target.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> กำลังประมวลผล...';
-            event.target.disabled = true;
-
+        if (confirm("ยืนยันให้ระบบรวบรวมตามร้านค้า และสร้างใบสั่งซื้อ (PO) อัตโนมัติใช่หรือไม่?")) {
+            document.querySelectorAll('.js-submit-po-btn').forEach(b => {
+                b.disabled = true;
+                b.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> กำลังสร้างใบสั่งซื้อ...';
+            });
             document.getElementById('orderDataInput').value = JSON.stringify(orderData);
             document.getElementById('ppoForm').submit();
         }

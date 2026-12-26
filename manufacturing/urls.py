@@ -36,15 +36,32 @@ urlpatterns = [
     path('production/<int:pk>/add-material/', production.add_additional_material, name='add_additional_material'),
     path('production/material/<int:pk>/delete/', production.delete_production_material, name='delete_production_material'),
 
-    # -- แบบแปลน (Blueprint Hub) --
+    # -- แบบแปลน (Blueprint Hub & Pre-Sale Blueprint Requests) --
     path('production/blueprint-hub/', production.blueprint_hub, name='blueprint_hub'),
     path('production/blueprint-hub/<int:pk>/workspace/', production.blueprint_workspace, name='blueprint_workspace'),
+    path('production/blueprint-hub/<int:pk>/assign/', production.assign_job_blueprint, name='assign_job_blueprint'),
+    path('production/blueprint-hub/<int:pk>/submit/', production.blueprint_submit_review, name='blueprint_submit_review'),
     path('production/blueprint-hub/<int:pk>/approve/', production.blueprint_approve, name='blueprint_approve'),
+    path('production/blueprint-hub/<int:pk>/reject/', production.blueprint_reject, name='blueprint_reject'),
     path('production/<int:pk>/upload-blueprint/', production.upload_blueprint, name='upload_blueprint'),
     path('production/<int:pk>/blueprint-viewer/', production.blueprint_viewer, name='blueprint_viewer'),
     path('production/blueprint-hub/claim/', production.blueprint_create_claim, name='blueprint_create_claim'),
     path('production/blueprint-hub/claim/<int:pk>/print/', production.print_blueprint_claim, name='print_blueprint_claim'),
     path('production/blueprint-claim/<int:claim_id>/pay/', production.pay_blueprint_claim, name='pay_blueprint_claim'),
+
+    # -- คำขอออกแบบ/ปรับแก้แบบแปลน & ถอด BOM ก่อนมัดจำ (จากใบเสนอราคา BPR) --
+    path('blueprint/request/<int:req_id>/assign/', production.assign_blueprint_request, name='assign_blueprint_request'),
+    path('blueprint/request/<int:req_id>/workspace/', production.blueprint_request_workspace, name='blueprint_request_workspace'),
+    path('blueprint/request/<int:req_id>/upload/', production.upload_blueprint_request_file, name='upload_blueprint_request_file'),
+    path('blueprint/request/<int:req_id>/load-bom/', production.load_bpr_standard_bom, name='load_bpr_standard_bom'),
+    path('blueprint/request/<int:req_id>/add-item/', production.add_bpr_material, name='add_bpr_material'),
+    path('blueprint/request/item/<int:item_id>/delete/', production.delete_bpr_material, name='delete_bpr_material'),
+    path('blueprint/request/<int:req_id>/submit/', production.submit_blueprint_request, name='submit_blueprint_request'),
+    path('blueprint/request/<int:req_id>/approve/', production.approve_blueprint_request, name='approve_blueprint_request'),
+    path('blueprint/request/<int:req_id>/reject/', production.reject_blueprint_request, name='reject_blueprint_request'),
+    path('blueprint/request/<int:req_id>/chat/', production.bpr_chat_messages_api, name='bpr_chat_messages_api'),
+    path('blueprint/request/<int:req_id>/chat/send/', production.bpr_chat_send_api, name='bpr_chat_send_api'),
+    path('blueprint/chat-notifications/', production.blueprint_chat_notifications_api, name='blueprint_chat_notifications_api'),
 
     # ==========================
     # 📦 หมวดคลังสินค้าและจัดซื้อ (Inventory & Purchasing)

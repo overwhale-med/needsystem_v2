@@ -2,63 +2,83 @@
 {% load humanize %}
 
 {% block content %}
+<style>
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+</style>
+
 <div class="container py-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-clipboard-check text-success me-2"></i>ตรวจรับสินค้าเข้าคลัง (GR)</h4>
-            <p class="text-muted small mb-0">อ้างอิงจากใบสั่งซื้อ: <span class="text-primary fw-bold">{{ po.code }}</span></p>
+            <h4 class="fw-bold mb-1 text-dark"><i class="fas fa-clipboard-check text-success me-2"></i>ตรวจรับสินค้าเข้าคลัง (Goods Receipt - GR)</h4>
+            <p class="text-muted small mb-0">
+                อ้างอิงจากใบสั่งซื้อ: <span class="text-primary fw-bold">{{ po.code }}</span>
+                {% if po.ppo_ref %}<span class="badge bg-light text-dark border ms-1">PPO: {{ po.ppo_ref }}</span>{% endif %}
+            </p>
         </div>
-        <a href="{% url 'po_receive_list' %}" class="btn btn-outline-secondary rounded-pill px-4"><i class="fas fa-arrow-left me-2"></i> ยกเลิก</a>
+        <div class="d-flex gap-2">
+            <a href="{% url 'po_receive_list' %}" class="btn btn-outline-secondary rounded-pill px-4 fw-bold bg-white">
+                <i class="fas fa-list me-1"></i> รายการรอรับ
+            </a>
+            <a href="{% url 'inventory_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์คลังสินค้า
+            </a>
+        </div>
     </div>
 
-    <!-- 🌟 [FIXED] อย่าลืมใส่ enctype="multipart/form-data" เพื่อให้ส่งไฟล์รูปได้ -->
     <form method="POST" enctype="multipart/form-data">
         {% csrf_token %}
 
         <div class="card shadow-sm border-0 rounded-4 mb-4 bg-light">
             <div class="card-body p-4 row g-3">
-                <div class="col-md-6">
-                    <label class="form-label text-muted small fw-bold">ร้านค้า (Supplier)</label>
-                    <input type="text" class="form-control bg-white" value="{{ po.supplier.name }}" readonly>
+                <div class="col-md-4">
+                    <label class="form-label text-muted small fw-bold">ร้านค้าซัพพลายเออร์ (Supplier)</label>
+                    <input type="text" class="form-control bg-white fw-bold" value="{{ po.supplier.name|default:'-' }}" readonly>
                 </div>
 
-                <!-- 🌟 ซ่อนช่องอ้างอิงเดิมไว้ เผื่อระบบเก่าเรียกใช้ 🌟 -->
-                <input type="hidden" name="doc_reference" value="รับตามใบสั่งซื้อ {{ po.code }}">
+                <div class="col-md-4">
+                    <label class="form-label text-muted small fw-bold">เลขที่บิลส่งของร้านค้า / อ้างอิง</label>
+                    <input type="text" name="reference_doc" class="form-control bg-white" value="รับตามใบสั่งซื้อ {{ po.code }}" placeholder="ระบุเลขที่บิลส่งของจากร้านค้า...">
+                </div>
 
-                <div class="col-md-6">
-                    <label class="form-label text-muted small fw-bold">รูปใบส่งของ/รับของ <span class="text-danger">*</span></label>
+                <div class="col-md-4">
+                    <label class="form-label text-muted small fw-bold">ถ่ายรูปใบส่งของ / สินค้าที่รับจริง <span class="text-danger">*</span></label>
                     <input type="file" name="slip_image" class="form-control bg-white border-primary" accept="image/*" required>
                 </div>
 
-                <!-- 🌟 [FIXED] เปลี่ยนช่องหมายเหตุเป็น Textarea ใหญ่ๆ 🌟 -->
-                <div class="col-12 mt-3">
-                    <label class="form-label text-muted small fw-bold">หมายเหตุ (ถ้ามี)</label>
-                    <textarea name="doc_note" class="form-control bg-white" rows="3" placeholder="ระบุสภาพสินค้า กล่อง หรือคำอธิบายเพิ่มเติม..."></textarea>
+                <div class="col-12 mt-2">
+                    <label class="form-label text-muted small fw-bold">หมายเหตุการตรวจรับ (ถ้ามี)</label>
+                    <textarea name="note" class="form-control bg-white" rows="2" placeholder="ระบุสภาพสินค้า หมายเลขล็อต หรือคำอธิบายเพิ่มเติม..."></textarea>
                 </div>
             </div>
         </div>
 
         <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-5">
-            <div class="card-header bg-white border-bottom py-3">
-                <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-list-ol me-2"></i>รายการสินค้าที่ต้องรับ</h6>
+            <div class="card-header bg-white border-bottom py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h6 class="fw-bold mb-0 text-dark"><i class="fas fa-list-ol me-2 text-success"></i>รายการวัตถุดิบที่ต้องตรวจนับ</h6>
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-bold" onclick="fillAllRemaining()">
+                    <i class="fas fa-check-double me-1"></i> รับครบเต็มจำนวนทุกรายการ
+                </button>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="bg-light text-secondary" style="font-size: 0.85rem; text-transform: uppercase;">
                         <tr>
-                            <th class="ps-4 py-3 border-0">รหัส/ชื่อวัตถุดิบ</th>
-                            <th class="py-3 border-0 text-center">สั่งซื้อไปทั้งหมด</th>
+                            <th class="ps-4 py-3 border-0">รหัส / ชื่อวัตถุดิบ</th>
+                            <th class="py-3 border-0 text-center">สั่งซื้อทั้งหมด</th>
                             <th class="py-3 border-0 text-center">รับแล้วสะสม</th>
                             <th class="py-3 border-0 text-center text-danger">ค้างรับอีก</th>
-                            <th class="pe-4 py-3 border-0 text-center" style="width: 200px; background-color: #f0fdf4;">จำนวนที่รับครั้งนี้ <i class="fas fa-pencil-alt ms-1"></i></th>
+                            <th class="pe-4 py-3 border-0 text-center" style="width: 210px; background-color: #f0fdf4;">จำนวนที่รับเข้าครั้งนี้ <i class="fas fa-pencil-alt ms-1"></i></th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for item in po.items.all %}
                         <tr>
                             <td class="ps-4">
-                                <div class="fw-bold text-dark">{{ item.product.code }}</div>
-                                <small class="text-muted">{{ item.product.name }}</small>
+                                <div class="fw-bold text-dark">{{ item.product.name }}</div>
+                                <small class="text-muted">{{ item.product.code }}</small>
                             </td>
                             <td class="text-center fw-bold">{{ item.quantity|floatformat:"-2"|intcomma }}</td>
                             <td class="text-center">
@@ -71,12 +91,9 @@
 
                             <td class="text-center fw-bold text-danger">
                                 <script>
-                                    // 🌟 ใช้ parseFloat เพื่อให้รองรับทศนิยม 🌟
                                     var qty_{{ item.id }} = parseFloat("{{ item.quantity|stringformat:'f' }}") || 0;
                                     var rec_{{ item.id }} = parseFloat("{{ item.received_qty|stringformat:'f' }}") || 0;
-                                    var remain_{{ item.id }} = qty_{{ item.id }} - rec_{{ item.id }};
-
-                                    // ตัดศูนย์ต่อท้ายให้ดูสวยงาม (เช่น 0.50 -> 0.5)
+                                    var remain_{{ item.id }} = Math.max(0, qty_{{ item.id }} - rec_{{ item.id }});
                                     var display_remain_{{ item.id }} = remain_{{ item.id }} % 1 === 0 ? remain_{{ item.id }} : remain_{{ item.id }}.toFixed(2);
                                     document.write(display_remain_{{ item.id }});
                                 </script>
@@ -84,12 +101,11 @@
 
                             <td class="pe-4">
                                 <script>
-                                    if(remain_{{ item.id }} <= 0) {
+                                    if (remain_{{ item.id }} <= 0) {
                                         document.write('<div class="badge bg-success w-100 py-2"><i class="fas fa-check-circle me-1"></i> รับครบแล้ว</div>');
                                         document.write('<input type="hidden" name="qty_{{ item.id }}" value="0">');
                                     } else {
-                                        // 🌟 เพิ่ม onfocus="this.select()" ตรงนี้ค่ะ 🌟
-                                        document.write('<input type="number" name="qty_{{ item.id }}" class="form-control border-success border-2 text-center text-success fw-bold bg-white shadow-sm" min="0" max="' + remain_{{ item.id }} + '" step="0.01" value="0" onfocus="this.select()">');
+                                        document.write('<input type="number" name="qty_{{ item.id }}" data-remain="' + display_remain_{{ item.id }} + '" class="form-control border-success border-2 text-center text-success fw-bold bg-white shadow-sm js-receive-input" min="0" max="' + remain_{{ item.id }} + '" step="0.01" value="' + display_remain_{{ item.id }} + '" onfocus="this.select()">');
                                     }
                                 </script>
                             </td>
@@ -98,26 +114,30 @@
                     </tbody>
                 </table>
             </div>
-            <div class="card-footer bg-white py-3 border-top-0 d-flex justify-content-between align-items-center">
-                <small class="text-danger fw-bold"><i class="fas fa-exclamation-triangle me-1"></i> กรุณาตรวจสอบจำนวนของจริงเทียบกับใบส่งของก่อนบันทึก</small>
-                <button type="submit" class="btn btn-success btn-lg rounded-pill px-5 shadow fw-bold">
-                    <i class="fas fa-save me-2"></i> บันทึกรับสินค้าเข้าคลัง
+            <div class="card-footer bg-white py-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <small class="text-danger fw-bold"><i class="fas fa-exclamation-triangle me-1"></i> กรุณาตรวจนับของจริงเทียบกับใบส่งของร้านค้าก่อนกดบันทึก</small>
+                <button type="submit" class="btn btn-success btn-lg rounded-pill px-5 shadow fw-bold" onclick="return confirm('ยืนยันบันทึกการรับสินค้าเข้าคลังใช่หรือไม่?');">
+                    <i class="fas fa-save me-2"></i> บันทึกรับสินค้าเข้าคลัง (GR)
                 </button>
             </div>
         </div>
     </form>
 </div>
+
 <script>
+function fillAllRemaining() {
+    document.querySelectorAll('.js-receive-input').forEach(inp => {
+        inp.value = inp.getAttribute('data-remain');
+    });
+}
+
 document.addEventListener("DOMContentLoaded", function() {
     const fileInput = document.querySelector('input[name="slip_image"]');
     if (!fileInput) return;
 
     fileInput.addEventListener('change', function(e) {
         const file = e.target.files[0];
-        if (!file) return;
-
-        // ถ้าไฟล์ไม่ใช่รูปภาพ ให้ผ่านไปเลย
-        if (!file.type.match(/image.*/)) return;
+        if (!file || !file.type.match(/image.*/)) return;
 
         const reader = new FileReader();
         reader.onload = function(event) {
@@ -126,33 +146,23 @@ document.addEventListener("DOMContentLoaded", function() {
                 const canvas = document.createElement('canvas');
                 let width = img.width;
                 let height = img.height;
-
-                // กำหนดขนาดความกว้างสูงสุดไม่เกิน 1200 พิกเซล (ใหญ่พอสำหรับอ่านบิลและประหยัดพื้นที่)
                 const MAX_WIDTH = 1200;
                 if (width > MAX_WIDTH) {
                     height = Math.round((height * MAX_WIDTH) / width);
                     width = MAX_WIDTH;
                 }
-
                 canvas.width = width;
                 canvas.height = height;
+                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
 
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
-
-                // แปลงไฟล์ภาพเป็น JPEG ความคมชัด 80% (ขนาดไฟล์จะลดลงฮวบเหลือไม่กี่ KB)
                 canvas.toBlob(function(blob) {
                     const compressedFile = new File([blob], file.name, {
                         type: 'image/jpeg',
                         lastModified: Date.now()
                     });
-
-                    // แทนที่ไฟล์เดิมในฟอร์มด้วยไฟล์ที่ย่อขนาดแล้ว
                     const dataTransfer = new DataTransfer();
                     dataTransfer.items.add(compressedFile);
                     fileInput.files = dataTransfer.files;
-
-                    console.log("⚡ บีบอัดรูปภาพสำเร็จ! ขนาดใหม่:", (compressedFile.size / 1024).toFixed(2), "KB");
                 }, 'image/jpeg', 0.8);
             };
             img.src = event.target.result;

@@ -1,0 +1,216 @@
+<!-- 🌟 ศูนย์รวมแจ้งเตือนข้อความแชทจากฝ่ายขาย (สำหรับแผนกออกแบบ - รองรับ Read Receipt รายบุคคล) 🌟 -->
+<style>
+    @keyframes bpBellPulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.08); }
+        100% { transform: scale(1); }
+    }
+    .bp-chat-pulse { animation: bpBellPulse 1.6s infinite; }
+
+    .bp-notif-row {
+        transition: background-color 0.15s ease;
+        cursor: pointer;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .bp-notif-row:hover { background-color: #f8fafc !important; }
+    .bp-notif-unread {
+        background-color: #eff6ff;
+        border-left: 4px solid #7c3aed;
+    }
+</style>
+
+<div class="modal fade" id="blueprintChatCenterModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-bell me-2 text-warning"></i>ศูนย์แจ้งเตือนข้อความแชท (แผนกออกแบบ & ประเมินราคา)
+                    </h5>
+                    <small class="text-white-50">แสดงเฉพาะคำขอออกแบบที่กำลังดำเนินการ (เมื่อกดเปิดอ่าน ตัวเลขแจ้งเตือนจะหายไปอัตโนมัติ)</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="px-3 py-2 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" id="bpNotifTabUnread" class="btn btn-dark rounded-start-pill px-3 fw-bold" onclick="setBpNotifFilter('UNREAD')">
+                        ยังไม่อ่าน (<span id="bpTabUnreadCount">0</span>)
+                    </button>
+                    <button type="button" id="bpNotifTabAll" class="btn btn-outline-dark rounded-end-pill px-3 fw-bold" onclick="setBpNotifFilter('ALL')">
+                        งานปัจจุบันทั้งหมด (<span id="bpTabAllCount">0</span>)
+                    </button>
+                </div>
+                <small class="text-muted" style="font-size: 0.75rem;">* ซ่อนบิลที่ยกเลิกหรือส่งมอบปิดจ๊อบแล้วอัตโนมัติ</small>
+            </div>
+
+            <div class="modal-body p-0" style="max-height: 460px; overflow-y: auto;" id="blueprintChatNotifList">
+                <div class="text-center py-5 text-muted">กำลังโหลดข้อความแจ้งเตือน...</div>
+            </div>
+
+            <div class="modal-footer bg-light border-0 py-2 d-flex justify-content-between">
+                <small class="text-muted"><i class="fas fa-circle me-1" style="color: #7c3aed; font-size: 0.6rem;"></i>แถบสีฟ้า = ข้อความใหม่ที่ยังไม่ได้เปิดอ่าน</small>
+                <button type="button" class="btn btn-secondary btn-sm rounded-pill px-4" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let cachedBpNotifications = [];
+    let bpNotifFilterMode = 'ALL';
+
+    function escapeBpNotifHtml(str) {
+        if (!str) return '';
+        const d = document.createElement('div');
+        d.innerText = str;
+        return d.innerHTML;
+    }
+
+    function setBpNotifFilter(mode) {
+        bpNotifFilterMode = mode;
+        const btnUnread = document.getElementById('bpNotifTabUnread');
+        const btnAll = document.getElementById('bpNotifTabAll');
+        if (mode === 'UNREAD') {
+            btnUnread.className = 'btn btn-dark rounded-start-pill px-3 fw-bold';
+            btnAll.className = 'btn btn-outline-dark rounded-end-pill px-3 fw-bold';
+        } else {
+            btnUnread.className = 'btn btn-outline-dark rounded-start-pill px-3 fw-bold';
+            btnAll.className = 'btn btn-dark rounded-end-pill px-3 fw-bold';
+        }
+        renderBpNotificationsList();
+    }
+
+    function jumpFromBpNotifToChat(reqId) {
+        cachedBpNotifications.forEach(item => {
+            if (item.req_id === reqId) item.needs_reply = false;
+        });
+        refreshBpBellCounter();
+        renderBpNotificationsList();
+
+        const centerEl = document.getElementById('blueprintChatCenterModal');
+        const centerModal = bootstrap.Modal.getInstance(centerEl);
+        if (centerModal) centerModal.hide();
+
+        setTimeout(function() {
+            openBprChatModal(reqId);
+        }, 220);
+    }
+
+    function refreshBpBellCounter() {
+        const unreadCount = cachedBpNotifications.filter(i => i.needs_reply).length;
+        const badgeEl = document.getElementById('bp-dash-unread-badge');
+        const btnEl = document.getElementById('bp-dash-bell-btn');
+
+        const tabUnreadEl = document.getElementById('bpTabUnreadCount');
+        const tabAllEl = document.getElementById('bpTabAllCount');
+        if (tabUnreadEl) tabUnreadEl.textContent = unreadCount;
+        if (tabAllEl) tabAllEl.textContent = cachedBpNotifications.length;
+
+        if (badgeEl) {
+            if (unreadCount > 0) {
+                badgeEl.textContent = unreadCount;
+                badgeEl.style.display = 'inline-block';
+                if (btnEl) btnEl.classList.add('bp-chat-pulse');
+            } else {
+                badgeEl.style.display = 'none';
+                if (btnEl) btnEl.classList.remove('bp-chat-pulse');
+            }
+        }
+    }
+
+    function fetchBlueprintChatNotifications() {
+        fetch("{% url 'blueprint_chat_notifications_api' %}")
+            .then(res => res.json())
+            .then(data => {
+                if (!data.success) return;
+                cachedBpNotifications = data.notifications || [];
+                const hasUnread = cachedBpNotifications.some(i => i.needs_reply);
+                if (hasUnread && bpNotifFilterMode === 'ALL') {
+                    setBpNotifFilter('UNREAD');
+                } else if (!hasUnread && bpNotifFilterMode === 'UNREAD') {
+                    setBpNotifFilter('ALL');
+                } else {
+                    refreshBpBellCounter();
+                    renderBpNotificationsList();
+                }
+                refreshBpBellCounter();
+            })
+            .catch(err => console.error('Blueprint chat notification error:', err));
+    }
+
+    function renderBpNotificationsList() {
+        const listContainer = document.getElementById('blueprintChatNotifList');
+        if (!listContainer) return;
+
+        const filtered = bpNotifFilterMode === 'UNREAD'
+            ? cachedBpNotifications.filter(i => i.needs_reply)
+            : cachedBpNotifications;
+
+        if (filtered.length === 0) {
+            const emptyText = bpNotifFilterMode === 'UNREAD'
+                ? 'คุณอ่านข้อความใหม่จากฝ่ายขายครบทุกรายการแล้ว 🎉'
+                : 'ยังไม่มีข้อความสนทนาในคำขอออกแบบที่กำลังดำเนินการ';
+            listContainer.innerHTML = `
+                <div class="text-center py-5 text-muted">
+                    <i class="far fa-check-circle fa-3x mb-3 text-success opacity-50"></i>
+                    <div class="fw-bold">${emptyText}</div>
+                    <small>กดปุ่ม "งานปัจจุบันทั้งหมด" ด้านบนหากต้องการดูประวัติห้องแชทที่อ่านแล้ว</small>
+                </div>`;
+            return;
+        }
+
+        let html = '';
+        filtered.forEach(item => {
+            const rowClass = item.needs_reply ? 'bp-notif-unread' : 'bg-white';
+            const statusBadge = item.needs_reply
+                ? '<span class="badge bg-danger rounded-pill me-1">ข้อความใหม่</span>'
+                : '<span class="badge bg-light text-secondary border rounded-pill me-1"><i class="fas fa-check me-1"></i>อ่านแล้ว</span>';
+
+            html += `
+                <div class="p-3 bp-notif-row ${rowClass} d-flex justify-content-between align-items-center gap-3"
+                     onclick="jumpFromBpNotifToChat(${item.req_id});">
+                    <div class="flex-grow-1">
+                        <div class="d-flex flex-wrap align-items-center mb-1 gap-1">
+                            ${statusBadge}
+                            <span class="badge text-white" style="background-color: #7c3aed;">${escapeBpNotifHtml(item.bpr_code)}</span>
+                            <span class="badge bg-light text-dark border">${escapeBpNotifHtml(item.qt_code)}</span>
+                            <span class="small fw-bold text-dark ms-1">${escapeBpNotifHtml(item.model_name)}</span>
+                            <span class="small text-muted">• ผู้รับผิดชอบ: ${escapeBpNotifHtml(item.assignee_name)}</span>
+                        </div>
+                        <div class="text-dark small mt-1">
+                            <strong style="color: #0284c7;">${escapeBpNotifHtml(item.sender_name)} (${escapeBpNotifHtml(item.sender_role_label)}):</strong>
+                            "${escapeBpNotifHtml(item.preview)}"
+                        </div>
+                    </div>
+                    <div class="text-end flex-shrink-0">
+                        <div class="text-muted mb-2" style="font-size: 0.72rem;"><i class="far fa-clock me-1"></i>${item.time_display}</div>
+                        <div class="d-flex gap-1 justify-content-end">
+                            <button type="button" class="btn btn-sm text-white rounded-pill px-3 fw-bold shadow-sm"
+                                    style="background-color: #0284c7;"
+                                    onclick="event.stopPropagation(); jumpFromBpNotifToChat(${item.req_id});">
+                                <i class="fas fa-comments me-1"></i> เปิดอ่าน/ตอบแชท
+                            </button>
+                            <a href="/manufacturing/blueprint/request/${item.req_id}/workspace/"
+                               class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-bold"
+                               onclick="event.stopPropagation();">
+                                <i class="fas fa-drafting-compass me-1"></i> เปิดพื้นที่ทำงาน
+                            </a>
+                        </div>
+                    </div>
+                </div>`;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        fetchBlueprintChatNotifications();
+        setInterval(fetchBlueprintChatNotifications, 30000);
+
+        const bprModalEl = document.getElementById('bprChatModal');
+        if (bprModalEl) {
+            bprModalEl.addEventListener('hidden.bs.modal', fetchBlueprintChatNotifications);
+        }
+    });
+</script>

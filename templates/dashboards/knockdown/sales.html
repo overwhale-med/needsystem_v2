@@ -42,6 +42,17 @@
             <!-- 🌟 [REMOVED] ลบปุ่มฐานข้อมูลลูกค้า และ Timeline ออกไปแล้ว -->
         </div>
         <div class="d-flex gap-2 flex-wrap justify-content-end">
+            <!-- 🌟 ปุ่มกระดิ่งแจ้งเตือนข้อความแชท (แบบแปลน & ปรึกษาราคา) 🌟 -->
+            <button type="button" id="dash-chat-bell-btn"
+                    class="btn rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center position-relative"
+                    style="background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%); color: #ffffff; border: none;"
+                    data-bs-toggle="modal" data-bs-target="#dashboardChatCenterModal">
+                <i class="fas fa-comments me-2"></i> ข้อความแชท
+                <span id="dash-chat-unread-badge"
+                      class="badge bg-danger text-white rounded-pill ms-2 px-2 py-1 shadow-sm"
+                      style="display: none; font-size: 0.75rem;">0</span>
+            </button>
+
             <a href="{% url 'crm_board' %}" class="btn btn-quick-info rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center">
                 <i class="fas fa-headset me-2"></i> ระบบ CRM
             </a>
@@ -266,6 +277,11 @@
             document.getElementById('val-pending-approval').innerHTML = data.pending_approval + ' <small class="text-muted" style="font-size: 0.6rem;">ใบ</small>';
             document.getElementById('val-pending-closing').innerHTML = data.pending_closing + ' <small class="text-muted" style="font-size: 0.6rem;">ใบ</small>';
             document.getElementById('val-in-production').innerHTML = data.in_production + ' <small class="text-muted" style="font-size: 0.6rem;">ใบ</small>';
+
+            if (typeof updateDashboardChatBell === 'function') {
+                updateDashboardChatBell(data);
+            }
+
             // 🌟 [NEW] ระบบแสดงป้ายเตือนงานรอจัดส่ง (ระบบจะดึง 0 มาให้เองถ้าเป็นหัวหน้า)
             const badgeContainer = document.getElementById('badge-waiting-delivery');
             if (badgeContainer) {
@@ -303,4 +319,5 @@
 
     setInterval(fetchDashboardData, 60000);
 </script>
+{% include 'sales/includes/dashboard_chat_center.html' %}
 {% endblock %}

@@ -1,0 +1,254 @@
+<!-- 🌟 หน้าต่างแชทสั่งงาน/สอบถามแบบแปลน (Sales <-> Blueprint) 🌟 -->
+<style>
+    .bpr-chat-body {
+        height: 430px;
+        overflow-y: auto;
+        background-color: #f1f5f9;
+        padding: 16px;
+    }
+    .chat-bubble-wrap {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 12px;
+    }
+    .chat-bubble-wrap.me { align-items: flex-end; }
+    .chat-bubble-wrap.other { align-items: flex-start; }
+
+    .chat-bubble {
+        max-width: 80%;
+        padding: 10px 14px;
+        border-radius: 16px;
+        font-size: 0.88rem;
+        line-height: 1.45;
+        word-break: break-word;
+        box-shadow: 0 2px 5px rgba(15, 23, 42, 0.06);
+    }
+    .chat-bubble-wrap.me .chat-bubble {
+        background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+        color: #ffffff;
+        border-bottom-right-radius: 4px;
+    }
+    .chat-bubble-wrap.other .chat-bubble {
+        background-color: #ffffff;
+        color: #1e293b;
+        border: 1px solid #e2e8f0;
+        border-bottom-left-radius: 4px;
+    }
+    .chat-meta {
+        font-size: 0.72rem;
+        color: #64748b;
+        margin-bottom: 3px;
+        padding: 0 4px;
+    }
+    .chat-img-preview {
+        max-width: 220px;
+        max-height: 180px;
+        border-radius: 10px;
+        margin-top: 6px;
+        cursor: pointer;
+        border: 1px solid rgba(0,0,0,0.1);
+        background: #fff;
+    }
+</style>
+
+<div class="modal fade" id="bprChatModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+            <!-- Header -->
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-comments me-2 text-info"></i>ห้องสนทนา & หลักฐานสั่งปรับแก้แบบ:
+                        <span class="badge bg-info text-dark ms-1" id="chatHeaderBprCode">-</span>
+                        <span class="badge bg-light text-dark ms-1" id="chatHeaderQtCode">-</span>
+                    </h6>
+                    <small class="text-white-50" id="chatHeaderModelName"></small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <!-- กล่องบรีฟตั้งต้นอ้างอิง -->
+            <div class="px-3 py-2 border-bottom" style="background-color: #fffbeb; font-size: 0.8rem;">
+                <span class="fw-bold" style="color: #b45309;"><i class="fas fa-thumbtack me-1"></i>บรีฟตั้งต้นจากเซลส์:</span>
+                <span class="text-dark" id="chatInitialBrief">-</span>
+            </div>
+
+            <!-- พื้นที่แสดงข้อความสนทนา -->
+            <div class="bpr-chat-body" id="bprChatContainer">
+                <div class="text-center text-muted py-5">กำลังโหลดประวัติการสนทนา...</div>
+            </div>
+
+            <!-- ฟอร์มพิมพ์ข้อความและแนบรูป/PDF -->
+            <div class="modal-footer bg-white border-top p-3 d-block">
+                <form id="bprChatForm" enctype="multipart/form-data" class="m-0">
+                    {% csrf_token %}
+                    <div id="chatFileSelectedBox" class="small text-primary fw-bold mb-2 d-none">
+                        <i class="fas fa-paperclip me-1"></i> <span id="chatFileName"></span>
+                        <button type="button" class="btn btn-sm text-danger p-0 ms-2" onclick="clearChatAttachment();">ยกเลิกไฟล์</button>
+                    </div>
+                    <div class="input-group">
+                        <label class="btn btn-outline-secondary rounded-start-pill px-3 mb-0 d-flex align-items-center" title="แนบรูปสเก็ตช์ หรือ ไฟล์ PDF">
+                            <i class="fas fa-paperclip"></i>
+                            <input type="file" name="attachment" id="chatAttachmentInput" class="d-none" accept="image/*,.pdf" onchange="showSelectedChatFile(this);">
+                        </label>
+                        <input type="text" name="message" id="chatMessageInput" class="form-control" placeholder="พิมพ์สอบถามรายละเอียด หรือแจ้งจุดปรับแก้แบบที่นี่... (บันทึกเป็นหลักฐานในระบบ)" autocomplete="off">
+                        <button type="submit" class="btn text-white fw-bold rounded-end-pill px-4" id="chatSendBtn" style="background-color: #0284c7;">
+                            <i class="fas fa-paper-plane me-1"></i> ส่งข้อความ
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let activeBprChatId = null;
+    let bprChatPollTimer = null;
+
+    function escapeChatHtml(text) {
+        if (!text) return '';
+        const div = document.createElement('div');
+        div.innerText = text;
+        return div.innerHTML.replace(/\n/g, '<br>');
+    }
+
+    function showSelectedChatFile(input) {
+        const box = document.getElementById('chatFileSelectedBox');
+        const nameSpan = document.getElementById('chatFileName');
+        if (input.files && input.files.length > 0) {
+            nameSpan.textContent = input.files[0].name;
+            box.classList.remove('d-none');
+        } else {
+            box.classList.add('d-none');
+        }
+    }
+
+    function clearChatAttachment() {
+        const input = document.getElementById('chatAttachmentInput');
+        input.value = '';
+        document.getElementById('chatFileSelectedBox').classList.add('d-none');
+    }
+
+    function loadBprChatMessages(scrollToBottom = false) {
+        if (!activeBprChatId) return;
+        fetch(`/manufacturing/blueprint/request/${activeBprChatId}/chat/`)
+            .then(res => res.json())
+            .then(data => {
+                if (!data.success) return;
+                document.getElementById('chatHeaderBprCode').textContent = data.bpr_code;
+                document.getElementById('chatHeaderQtCode').textContent = data.qt_code;
+                document.getElementById('chatHeaderModelName').textContent = 'แบบบ้าน: ' + (data.model_name || '-');
+                document.getElementById('chatInitialBrief').textContent = data.sales_brief || '-';
+
+                // อัปเดตตัวเลขจำนวนแชทบนปุ่มหน้าเว็บทันที
+                document.querySelectorAll(`.js-chat-count-${activeBprChatId}`).forEach(el => {
+                    el.textContent = data.count;
+                });
+
+                const container = document.getElementById('bprChatContainer');
+                const wasNearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) < 80;
+
+                if (data.messages.length === 0) {
+                    container.innerHTML = `
+                        <div class="text-center text-muted py-5">
+                            <i class="far fa-comments fa-3x mb-2 opacity-25"></i>
+                            <div class="fw-bold">ยังไม่มีข้อความสนทนาเพิ่มเติม</div>
+                            <small>พิมพ์ข้อความด้านล่างเพื่อสอบถามหรือยืนยันรายละเอียดการแก้แบบได้ทันที</small>
+                        </div>`;
+                    return;
+                }
+
+                let html = '';
+                data.messages.forEach(m => {
+                    const sideClass = m.is_me ? 'me' : 'other';
+                    let roleBadge = '';
+                    if (m.sender_role === 'SALES') {
+                        roleBadge = '<span class="badge bg-warning text-dark ms-1" style="font-size: 0.65rem;">ฝ่ายขาย</span>';
+                    } else if (m.sender_role === 'BLUEPRINT') {
+                        roleBadge = '<span class="badge bg-info text-dark ms-1" style="font-size: 0.65rem;">ฝ่ายออกแบบ</span>';
+                    } else {
+                        roleBadge = '<span class="badge bg-dark ms-1" style="font-size: 0.65rem;">ผู้บริหาร</span>';
+                    }
+
+                    let attachHtml = '';
+                    if (m.attachment_url) {
+                        if (m.is_image) {
+                            attachHtml = `<div><a href="${m.attachment_url}" target="_blank"><img src="${m.attachment_url}" class="chat-img-preview" alt="attachment"></a></div>`;
+                        } else {
+                            const linkColor = m.is_me ? 'text-warning' : 'text-primary';
+                            attachHtml = `<div class="mt-1"><a href="${m.attachment_url}" target="_blank" class="fw-bold small ${linkColor}"><i class="fas fa-file-pdf me-1"></i>${escapeChatHtml(m.attachment_name)}</a></div>`;
+                        }
+                    }
+
+                    html += `
+                        <div class="chat-bubble-wrap ${sideClass}">
+                            <div class="chat-meta">
+                                <strong>${escapeChatHtml(m.sender_name)}</strong> ${roleBadge} • ${m.created_at}
+                            </div>
+                            <div class="chat-bubble">
+                                ${m.message ? `<div>${escapeChatHtml(m.message)}</div>` : ''}
+                                ${attachHtml}
+                            </div>
+                        </div>`;
+                });
+
+                container.innerHTML = html;
+                if (scrollToBottom || wasNearBottom) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            });
+    }
+
+    function openBprChatModal(reqId) {
+        activeBprChatId = reqId;
+        document.getElementById('bprChatContainer').innerHTML = '<div class="text-center text-muted py-5"><i class="fas fa-spinner fa-spin me-2"></i>กำลังโหลดข้อความ...</div>';
+        const modalEl = document.getElementById('bprChatModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        loadBprChatMessages(true);
+
+        if (bprChatPollTimer) clearInterval(bprChatPollTimer);
+        bprChatPollTimer = setInterval(() => loadBprChatMessages(false), 5000);
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const modalEl = document.getElementById('bprChatModal');
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                if (bprChatPollTimer) clearInterval(bprChatPollTimer);
+                activeBprChatId = null;
+            });
+        }
+
+        const chatForm = document.getElementById('bprChatForm');
+        if (chatForm) {
+            chatForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (!activeBprChatId) return;
+
+                const sendBtn = document.getElementById('chatSendBtn');
+                const formData = new FormData(chatForm);
+                sendBtn.disabled = true;
+
+                fetch(`/manufacturing/blueprint/request/${activeBprChatId}/chat/send/`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                })
+                .then(res => res.json())
+                .then(data => {
+                    sendBtn.disabled = false;
+                    if (data.success) {
+                        document.getElementById('chatMessageInput').value = '';
+                        clearChatAttachment();
+                        loadBprChatMessages(true);
+                    } else if (data.error) {
+                        alert(data.error);
+                    }
+                })
+                .catch(() => { sendBtn.disabled = false; });
+            });
+        }
+    });
+</script>

@@ -4,21 +4,17 @@
 {% block content %}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <style>
-    /* ปรับแต่งช่องวันที่ให้ดู Premium */
-    .flatpickr-input {
-        background-color: #f8f9fa !important;
-        cursor: pointer;
-    }
-    .flatpickr-input:focus {
-        background-color: #fff !important;
-        border-color: #c5a059 !important;
-        box-shadow: 0 0 0 0.2rem rgba(197, 160, 89, 0.25) !important;
-    }
+    /* 🌟 Focus Mode: ซ่อนเมนูด้านบนทั้งหมดสำหรับระดับปฏิบัติการและหัวหน้าแผนก 🌟 */
+    {% if not request.user.is_superuser and "Executive" not in request.user.groups.all|stringformat:"s" %}
+    .navbar-nav { display: none !important; }
+    {% endif %}
+
+    .flatpickr-input { background-color: #f8f9fa !important; cursor: pointer; }
 </style>
 
-<div class="container-fluid py-4">
+<div class="container-fluid py-4 px-4">
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
             <h3 class="fw-bold text-dark mb-1">
                 {% if doc_type == 'GR' %}
@@ -27,21 +23,36 @@
                     <i class="fas fa-arrow-circle-up text-warning me-2"></i>{{ title }}
                 {% endif %}
             </h3>
-            <p class="text-muted mb-0">รายการเอกสารเรียงตามลำดับล่าสุด</p>
+            <p class="text-muted small mb-0">รายการเอกสารรับ-จ่ายคลังสินค้าเรียงตามลำดับล่าสุด</p>
         </div>
-        <div>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <!-- ปุ่มสลับดูระหว่าง ใบรับ (GR) และ ใบเบิก (GI) -->
             {% if doc_type == 'GR' %}
-                <a href="{% url 'stock_in' %}" class="btn btn-success rounded-pill px-4 shadow-sm fw-bold">
-                    <i class="fas fa-plus-circle me-1"></i> สร้างใบรับใหม่
+                <a href="{% url 'document_list_out' %}" class="btn btn-outline-warning text-dark rounded-pill px-4 fw-bold bg-white shadow-sm">
+                    <i class="fas fa-file-export me-1"></i> ดูประวัติใบเบิก (GI)
                 </a>
             {% else %}
-                <a href="{% url 'stock_out' %}" class="btn btn-warning text-dark rounded-pill px-4 shadow-sm fw-bold">
-                    <i class="fas fa-plus-circle me-1"></i> สร้างใบเบิกใหม่
+                <a href="{% url 'document_list_in' %}" class="btn btn-outline-success rounded-pill px-4 fw-bold bg-white shadow-sm">
+                    <i class="fas fa-file-import me-1"></i> ดูประวัติใบรับ (GR)
                 </a>
             {% endif %}
 
-            <a href="{% url 'inventory_dashboard' %}" class="btn btn-outline-secondary rounded-pill px-3 ms-2">
-                กลับ Dashboard
+            <!-- 🔐 ปุ่มเปิดใบรับ/เบิกพิเศษ (ไม่อิง PO/JOB) แสดงเฉพาะหัวหน้าสโตร์ขึ้นไปเท่านั้น -->
+            {% if can_manage_inventory %}
+                {% if doc_type == 'GR' %}
+                    <a href="{% url 'stock_in' %}" class="btn btn-success rounded-pill px-4 shadow-sm fw-bold">
+                        <i class="fas fa-plus-circle me-1"></i> เปิดใบรับพิเศษ
+                    </a>
+                {% else %}
+                    <a href="{% url 'stock_out' %}" class="btn btn-warning text-dark rounded-pill px-4 shadow-sm fw-bold">
+                        <i class="fas fa-plus-circle me-1"></i> เปิดใบเบิกพิเศษ
+                    </a>
+                {% endif %}
+            {% endif %}
+
+            <a href="{% url 'inventory_dashboard' %}" class="btn btn-dark rounded-pill px-4 fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> กลับศูนย์คลังสินค้า
             </a>
         </div>
     </div>
@@ -50,10 +61,10 @@
         <div class="card-body p-3">
             <form method="get" class="row g-2 align-items-end">
                 <div class="col-md-3">
-                    <label class="small text-muted fw-bold mb-1">ค้นหา</label>
+                    <label class="small text-muted fw-bold mb-1">ค้นหาเอกสาร</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light border-end-0"><i class="fas fa-search text-muted"></i></span>
-                        <input type="text" name="q" class="form-control border-start-0 ps-0 bg-light" placeholder="เลขที่ / อ้างอิง / ชื่อ..." value="{{ search_query }}">
+                        <input type="text" name="q" class="form-control border-start-0 ps-0 bg-light" placeholder="เลขที่ / อ้างอิง / ผู้ทำรายการ..." value="{{ search_query }}">
                     </div>
                 </div>
 
@@ -86,7 +97,7 @@
                         <i class="fas fa-filter me-1"></i> กรองข้อมูล
                     </button>
                     {% if search_query or product_type or date_start %}
-                        <a href="{% if doc_type == 'GR' %}{% url 'document_list_in' %}{% else %}{% url 'document_list_out' %}{% endif %}" class="btn btn-light rounded-pill px-3" title="ล้างค่า">
+                        <a href="{% if doc_type == 'GR' %}{% url 'document_list_in' %}{% else %}{% url 'document_list_out' %}{% endif %}" class="btn btn-light border rounded-pill px-3" title="ล้างค่า">
                             <i class="fas fa-undo text-muted"></i>
                         </a>
                     {% endif %}
@@ -95,12 +106,11 @@
         </div>
     </div>
 
-    <!-- 🌟 เมนูสลับแท็บสำหรับหน้าใบเบิก (GI) 🌟 -->
     {% if doc_type == 'GI' %}
     <ul class="nav nav-tabs fw-bold mb-3 border-bottom-0 gap-2" id="giTabs" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active rounded-pill px-4 border" id="gi-rm-tab" data-bs-toggle="tab" data-bs-target="#gi-rm" type="button" role="tab" style="color: #6c757d; background-color: #fff;">
-                <i class="fas fa-cubes me-1"></i> เบิกวัตถุดิบ (RM)
+                <i class="fas fa-cubes me-1"></i> เบิกวัตถุดิบผลิต (RM)
             </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -109,35 +119,27 @@
             </button>
         </li>
     </ul>
-    <style>
-        #giTabs .nav-link.active { background-color: #ffc107 !important; color: #212529 !important; border-color: #ffc107 !important; box-shadow: 0 4px 10px rgba(255,193,7,0.3); }
-    </style>
+    <style>#giTabs .nav-link.active { background-color: #ffc107 !important; color: #212529 !important; border-color: #ffc107 !important; }</style>
     {% endif %}
 
-    <!-- 🌟 เมนูสลับแท็บสำหรับหน้าใบรับ (GR) 🌟 -->
     {% if doc_type == 'GR' %}
     <ul class="nav nav-tabs fw-bold mb-3 border-bottom-0 gap-2" id="grTabs" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active rounded-pill px-4 border" id="po-tab" data-bs-toggle="tab" data-bs-target="#po-receipt" type="button" role="tab" style="color: #6c757d; background-color: #fff;">
-                <i class="fas fa-truck-loading me-1"></i> รับวัตถุดิบ (จากสั่งซื้อ/PO)
+                <i class="fas fa-truck-loading me-1"></i> รับวัตถุดิบเข้าคลัง (จากสั่งซื้อ PO)
             </button>
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link rounded-pill px-4 border" id="qc-tab" data-bs-toggle="tab" data-bs-target="#qc-receipt" type="button" role="tab" style="color: #6c757d; background-color: #fff;">
-                <i class="fas fa-check-double me-1"></i> รับสินค้าสำเร็จรูป (จากผลิต/QC)
+                <i class="fas fa-check-double me-1"></i> รับบ้านสำเร็จรูปเข้าลาน (จากผลิต/QC)
             </button>
         </li>
     </ul>
-    <style>
-        #grTabs .nav-link.active { background-color: #198754 !important; color: white !important; border-color: #198754 !important; box-shadow: 0 4px 10px rgba(25,135,84,0.3); }
-    </style>
+    <style>#grTabs .nav-link.active { background-color: #198754 !important; color: white !important; border-color: #198754 !important; }</style>
     {% endif %}
 
     <div class="tab-content" id="documentTabsContent">
         {% if doc_type == 'GR' %}
-        <!-- ============================== -->
-        <!-- 🌟 เนื้อหาแท็บหน้าใบรับ (GR) 🌟 -->
-        <!-- ============================== -->
         <div class="tab-pane fade show active" id="po-receipt" role="tabpanel">
             <div class="card border-0 shadow-sm rounded-4 overflow-hidden border-top border-4 border-success">
                 <div class="table-responsive">
@@ -146,13 +148,13 @@
                             <tr>
                                 <th class="ps-4">เลขที่เอกสาร</th>
                                 <th>วันที่</th>
-                                <th>อ้างอิงเอกสาร (PO/อื่นๆ)</th>
-                                <th>ชื่อร้านค้า</th>
+                                <th>อ้างอิงเอกสาร</th>
+                                <th>ร้านค้า</th>
                                 <th class="text-center">รูปใบส่งของ</th>
-                                <th class="text-center">จำนวนรวม</th>
-                                <th>ผู้ทำรายการ</th>
+                                <th class="text-center">จำนวนรายการ</th>
+                                <th>ผู้ตรวจรับ</th>
                                 <th class="text-center">หมายเหตุ</th>
-                                <th class="text-end pe-4">จัดการ</th>
+                                <th class="text-end pe-4">พิมพ์ใบรับ</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -160,16 +162,36 @@
                             <tr>
                                 <td class="ps-4"><a href="{% url 'print_document' doc.doc_no %}" target="_blank" class="fw-bold text-decoration-none text-dark">{{ doc.doc_no }}</a></td>
                                 <td><div class="fw-bold text-dark">{{ doc.created_at|date:"d/m/Y" }}</div><small class="text-muted">{{ doc.created_at|date:"H:i" }} น.</small></td>
-                                <td>{% if doc.po_reference %}<a href="{% url 'po_print' doc.po_reference.id %}" target="_blank" class="fw-bold text-primary text-decoration-none hover-scale"><i class="fas fa-shopping-cart me-1"></i> {{ doc.po_reference.code }}</a>{% else %}<span class="text-muted">{{ doc.reference|default:"-" }}</span>{% endif %}</td>
-                                <td>{% if doc.po_reference and doc.po_reference.supplier %}<div class="small fw-bold text-dark"><i class="fas fa-store text-muted me-1"></i> {{ doc.po_reference.supplier.name|truncatechars:20 }}</div>{% else %}<div class="small text-muted">- ไม่ระบุร้านค้า -</div>{% endif %}</td>
-                                <td class="text-center">{% if doc.slip_image %}<a href="{{ doc.slip_image.url }}" target="_blank" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-2 text-decoration-none hover-scale"><i class="fas fa-image me-1"></i> ดูรูปภาพ</a>{% else %}<span class="text-muted small">-</span>{% endif %}</td>
+                                <td>
+                                    {% if doc.po_reference %}
+                                        <span class="fw-bold text-primary"><i class="fas fa-shopping-cart me-1"></i>{{ doc.po_reference.code }}</span>
+                                    {% else %}
+                                        <span class="text-muted">{{ doc.reference|default:"-" }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if doc.po_reference and doc.po_reference.supplier %}
+                                        <div class="small fw-bold text-dark"><i class="fas fa-store text-muted me-1"></i>{{ doc.po_reference.supplier.name|truncatechars:22 }}</div>
+                                    {% else %}
+                                        <div class="small text-muted">-</div>
+                                    {% endif %}
+                                </td>
+                                <td class="text-center">
+                                    {% if doc.slip_image %}
+                                        <a href="{{ doc.slip_image.url }}" target="_blank" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-2 text-decoration-none"><i class="fas fa-image me-1"></i> ดูรูปบิล</a>
+                                    {% else %}<span class="text-muted small">-</span>{% endif %}
+                                </td>
                                 <td class="text-center"><span class="badge bg-light text-dark border rounded-pill px-3">{{ doc.movements.count }} รายการ</span></td>
-                                <td><span class="small fw-bold"><i class="fas fa-user-circle text-muted me-1"></i> {{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
-                                <td class="text-center">{% if doc.description %}<button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ doc.description }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>{% else %}<span class="text-muted opacity-25">-</span>{% endif %}</td>
+                                <td><span class="small fw-bold"><i class="fas fa-user-circle text-muted me-1"></i>{{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
+                                <td class="text-center">
+                                    {% if doc.description %}
+                                        <button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ doc.description }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>
+                                    {% else %}<span class="text-muted opacity-25">-</span>{% endif %}
+                                </td>
                                 <td class="text-end pe-4"><a href="{% url 'print_document' doc.doc_no %}" target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill px-3"><i class="fas fa-print me-1"></i> พิมพ์</a></td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="9" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 text-light"></i><br>ไม่พบเอกสารในช่วงเวลาที่เลือก</td></tr>
+                            <tr><td colspan="9" class="text-center py-5 text-muted">ไม่พบเอกสารรับเข้าในช่วงเวลาที่เลือก</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -188,8 +210,7 @@
                                 <th>เลขที่ใบสั่งผลิต (JOB)</th>
                                 <th>รหัส / ชื่อสินค้า</th>
                                 <th class="text-center">จำนวนรับเข้า</th>
-                                <th>ผู้ตรวจ QC</th>
-                                <th class="text-center">หมายเหตุ</th>
+                                <th class="pe-4">ผู้ตรวจ QC</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -197,18 +218,13 @@
                             <tr>
                                 <td class="ps-4"><span class="fw-bold text-dark">{{ qc.doc_no }}</span> <span class="badge bg-primary ms-1" style="font-size: 0.65rem;">FG</span></td>
                                 <td><div class="fw-bold text-dark">{{ qc.created_at|date:"d/m/Y" }}</div><small class="text-muted">{{ qc.created_at|date:"H:i" }} น.</small></td>
-                                <td><a href="{% url 'production_detail' qc.production_order.id %}" target="_blank" class="fw-bold text-info text-decoration-none hover-scale"><i class="fas fa-tools me-1"></i> {{ qc.production_order.code }}</a></td>
-                                <td><div class="fw-bold text-dark">{{ qc.product.code }}</div><div class="small text-muted">{{ qc.product.name|truncatechars:30 }}</div></td>
-                                <td class="text-center"><span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-1 fs-6">{{ qc.quantity|floatformat:0 }} ชิ้น</span></td>
-                                <td><span class="small fw-bold"><i class="fas fa-user-check text-success me-1"></i> {{ qc.created_by.first_name|default:qc.created_by.username }}</span></td>
-                                <td class="text-center">
-                                    {% with mov=qc.product.stockmovement_set.last %}
-                                        {% if mov and mov.note %}<button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ mov.note }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>{% else %}<span class="text-muted opacity-25">-</span>{% endif %}
-                                    {% endwith %}
-                                </td>
+                                <td><span class="fw-bold text-info"><i class="fas fa-tools me-1"></i>{{ qc.production_order.code }}</span></td>
+                                <td><div class="fw-bold text-dark">{{ qc.product.code }}</div><div class="small text-muted">{{ qc.product.name|truncatechars:35 }}</div></td>
+                                <td class="text-center"><span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-1 fs-6">{{ qc.quantity|floatformat:0 }} หลัง</span></td>
+                                <td class="pe-4"><span class="small fw-bold"><i class="fas fa-user-check text-success me-1"></i>{{ qc.created_by.first_name|default:qc.created_by.username }}</span></td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="7" class="text-center py-5 text-muted"><i class="fas fa-clipboard-check fa-3x mb-3 text-light"></i><br>ยังไม่มีประวัติการรับสินค้าจากฝ่ายผลิต</td></tr>
+                            <tr><td colspan="6" class="text-center py-5 text-muted">ยังไม่มีประวัติการรับสินค้าสำเร็จรูปจากฝ่ายผลิต</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -217,9 +233,6 @@
         </div>
 
         {% else %}
-        <!-- ============================== -->
-        <!-- 🌟 เนื้อหาแท็บหน้าใบเบิก (GI) 🌟 -->
-        <!-- ============================== -->
         <div class="tab-pane fade show active" id="gi-rm" role="tabpanel">
             <div class="card border-0 shadow-sm rounded-4 overflow-hidden border-top border-4 border-warning">
                 <div class="table-responsive">
@@ -228,11 +241,11 @@
                             <tr>
                                 <th class="ps-4">เลขที่เอกสาร</th>
                                 <th>วันที่</th>
-                                <th>อ้างอิงเอกสาร (JOB/อื่นๆ)</th>
-                                <th class="text-center">จำนวนรวม</th>
-                                <th>ผู้ทำรายการ</th>
+                                <th>อ้างอิงเอกสาร (JOB)</th>
+                                <th class="text-center">จำนวนรายการ</th>
+                                <th>ผู้จ่ายของ</th>
                                 <th class="text-center">หมายเหตุ</th>
-                                <th class="text-end pe-4">จัดการ</th>
+                                <th class="text-end pe-4">พิมพ์ใบเบิก</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -240,14 +253,18 @@
                             <tr>
                                 <td class="ps-4"><a href="{% url 'print_document' doc.doc_no %}" target="_blank" class="fw-bold text-decoration-none text-dark">{{ doc.doc_no }}</a></td>
                                 <td><div class="fw-bold text-dark">{{ doc.created_at|date:"d/m/Y" }}</div><small class="text-muted">{{ doc.created_at|date:"H:i" }} น.</small></td>
-                                <td><span class="text-muted">{{ doc.reference|default:"-" }}</span></td>
+                                <td><span class="fw-bold text-primary">{{ doc.reference|default:"-" }}</span></td>
                                 <td class="text-center"><span class="badge bg-light text-dark border rounded-pill px-3">{{ doc.movements.count }} รายการ</span></td>
-                                <td><span class="small fw-bold"><i class="fas fa-user-circle text-muted me-1"></i> {{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
-                                <td class="text-center">{% if doc.description %}<button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ doc.description }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>{% else %}<span class="text-muted opacity-25">-</span>{% endif %}</td>
+                                <td><span class="small fw-bold"><i class="fas fa-user-circle text-muted me-1"></i>{{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
+                                <td class="text-center">
+                                    {% if doc.description %}
+                                        <button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ doc.description }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>
+                                    {% else %}<span class="text-muted opacity-25">-</span>{% endif %}
+                                </td>
                                 <td class="text-end pe-4"><a href="{% url 'print_document' doc.doc_no %}" target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill px-3"><i class="fas fa-print me-1"></i> พิมพ์</a></td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="7" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 text-light"></i><br>ไม่พบเอกสารเบิกวัตถุดิบ</td></tr>
+                            <tr><td colspan="7" class="text-center py-5 text-muted">ไม่พบเอกสารเบิกวัตถุดิบ</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -263,11 +280,10 @@
                             <tr>
                                 <th class="ps-4">เลขที่เอกสาร</th>
                                 <th>วันที่</th>
-                                <th>อ้างอิงเอกสาร (บิลขาย/อื่นๆ)</th>
-                                <th class="text-center">จำนวนรวม</th>
+                                <th>อ้างอิงเอกสาร (บิลขาย)</th>
+                                <th class="text-center">จำนวนรายการ</th>
                                 <th>ผู้ทำรายการ</th>
-                                <th class="text-center">หมายเหตุ</th>
-                                <th class="text-end pe-4">จัดการ</th>
+                                <th class="text-end pe-4">พิมพ์</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -277,12 +293,11 @@
                                 <td><div class="fw-bold text-dark">{{ doc.created_at|date:"d/m/Y" }}</div><small class="text-muted">{{ doc.created_at|date:"H:i" }} น.</small></td>
                                 <td><span class="text-muted">{{ doc.reference|default:"-" }}</span></td>
                                 <td class="text-center"><span class="badge bg-light text-dark border rounded-pill px-3">{{ doc.movements.count }} รายการ</span></td>
-                                <td><span class="small fw-bold"><i class="fas fa-user-circle text-muted me-1"></i> {{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
-                                <td class="text-center">{% if doc.description %}<button type="button" class="btn btn-sm btn-warning text-dark rounded-circle shadow-sm" data-bs-toggle="popover" data-bs-placement="left" data-bs-content="{{ doc.description }}" title="หมายเหตุ"><i class="fas fa-comment-alt"></i></button>{% else %}<span class="text-muted opacity-25">-</span>{% endif %}</td>
+                                <td><span class="small fw-bold">{{ doc.created_by.first_name|default:doc.created_by.username }}</span></td>
                                 <td class="text-end pe-4"><a href="{% url 'print_document' doc.doc_no %}" target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill px-3"><i class="fas fa-print me-1"></i> พิมพ์</a></td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="7" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 text-light"></i><br>ไม่พบเอกสารเบิกสินค้าสำเร็จรูป</td></tr>
+                            <tr><td colspan="6" class="text-center py-5 text-muted">ไม่พบเอกสารเบิกสินค้าสำเร็จรูป</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -291,50 +306,14 @@
         </div>
         {% endif %}
     </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        flatpickr(".datepicker", {
-            dateFormat: "Y-m-d",      // ค่าที่ส่งไป Server (ห้ามเปลี่ยน)
-            altInput: true,           // เปิดโหมดแสดงผลแบบพิเศษ
-            altFormat: "d/m/Y",       // ✅ รูปแบบที่โชว์ให้คนเห็น (dd/mm/yyyy)
-            allowInput: true,         // อนุญาตให้พิมพ์เองได้
-            placeholder: "dd/mm/yyyy" // ข้อความจางๆ ตอนยังไม่เลือก
-        });
-    });
-</script>
-<script>
-    document.addEventListener("DOMContentLoaded", function() {
-        // 1. เปิดใช้งาน Popover ทั้งหมดในหน้าเว็บ
-        var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'))
-        var popoverList = popoverTriggerList.map(function (popoverTriggerEl) {
-          return new bootstrap.Popover(popoverTriggerEl)
-        });
-
-        // 🌟 2. [FIXED] สคริปต์แก้บั๊กกล่องข้อความทะลุ 🌟
-        // ตรวจจับการกดสลับแท็บ ถ้ากดปุ๊บ ให้ซ่อนกล่อง Popover ทุกใบที่เปิดค้างอยู่ทันที
-        var tabEls = document.querySelectorAll('button[data-bs-toggle="tab"]')
-        tabEls.forEach(function(tabEl) {
-            tabEl.addEventListener('show.bs.tab', function (event) {
-                var popovers = document.querySelectorAll('.popover.show');
-                popovers.forEach(function(popover) {
-                    var bsPopover = bootstrap.Popover.getInstance(document.querySelector('[aria-describedby="' + popover.id + '"]'));
-                    if (bsPopover) {
-                        bsPopover.hide();
-                    }
-                });
-            })
-        });
-
-        // ปิดกล่อง Popover อัตโนมัติเมื่อคลิกพื้นที่ว่างบนหน้าจอ
-        $('body').on('click', function (e) {
-            $('[data-bs-toggle="popover"]').each(function () {
-                if (!$(this).is(e.target) && $(this).has(e.target).length === 0 && $('.popover').has(e.target).length === 0) {
-                    $(this).popover('hide');
-                }
-            });
-        });
+        flatpickr(".datepicker", { dateFormat: "Y-m-d", altInput: true, altFormat: "d/m/Y", allowInput: true, placeholder: "dd/mm/yyyy" });
+        var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'));
+        popoverTriggerList.map(function (el) { return new bootstrap.Popover(el); });
     });
 </script>
 {% endblock %}

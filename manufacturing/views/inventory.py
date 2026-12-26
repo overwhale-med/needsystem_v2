@@ -8,141 +8,122 @@ from manufacturing.models import ProductionOrder
 from inventory.models import InventoryDoc, StockMovement
 from purchasing.models import PurchasePreparation
 
+
 # ==========================================
-# 🌟 กระดานคลังสินค้า (Inventory Board)
+# 🌟 กระดานคลังสินค้า (Inventory Board - Legacy Fallback)
 # ==========================================
 @login_required
 def inventory_board(request):
-    orders = ProductionOrder.objects.select_related('quotation_ref', 'salesperson', 'branch', 'production_team', 'product').filter(status='WAITING_INVENTORY', is_closed=False).order_by('status', '-id')
-    virtual_stock = {}
+    return redirect('inventory_board')
 
-    for order in orders:
-        shortage = []
-        for item in order.materials.all():
-            mat_id = item.raw_material.id
-            required_qty = Decimal(str(item.quantity))
-            if mat_id not in virtual_stock:
-                virtual_stock[mat_id] = max(Decimal('0'), item.raw_material.stock_qty or Decimal('0'))
-
-            if virtual_stock[mat_id] < required_qty:
-                missing = required_qty - virtual_stock[mat_id]
-                shortage.append(f"{item.raw_material.name} (ขาดอีก {missing:.2f})")
-                virtual_stock[mat_id] = Decimal('0')
-            else:
-                virtual_stock[mat_id] -= required_qty
-        order.has_shortage = len(shortage) > 0
-        order.shortage_list = ", ".join(shortage)
-
-    history_docs = InventoryDoc.objects.select_related('created_by').filter(doc_type='GI', reference__startswith='เบิกผลิต').order_by('-created_at')[:30]
-
-    job_codes = []
-    for doc in history_docs:
-        if doc.reference and doc.reference.startswith("เบิกผลิต "):
-            job_code = doc.reference.replace("เบิกผลิต ", "").strip()
-            job_codes.append(job_code)
-            doc.extracted_job_code = job_code
-        else: doc.extracted_job_code = None
-
-    jobs_with_qt = ProductionOrder.objects.filter(code__in=job_codes).select_related('quotation_ref')
-    job_to_qt_map = {job.code: (job.quotation_ref.code if job.quotation_ref else "ไม่มีอ้างอิง") for job in jobs_with_qt}
-
-    for doc in history_docs:
-        if doc.extracted_job_code: doc.qt_code = job_to_qt_map.get(doc.extracted_job_code, "ไม่พบข้อมูล")
-        else: doc.qt_code = "-"
-
-    return render(request, 'manufacturing/inventory_board.html', {
-        'orders': orders, 'history_docs': history_docs
-    })
 
 # ==========================================
-# 🌟 เตรียมมัดรวมใบสั่งซื้อวัตถุดิบ (PPO Prepare)
+# 🌟 เตรียมมัดรวมใบสั่งซื้อวัตถุดิบ (PPO Prepare -> ส่งต่อไปหน้าออก PO ทันที)
 # ==========================================
 @login_required
+@transaction.atomic
 def ppo_prepare(request):
-    available_jobs = ProductionOrder.objects.filter(status='WAITING_MATERIALS', is_materials_ordered=False, ppo_ref__isnull=True).order_by('code')
-    ppo_code = ""
-    materials_by_supplier = {}
-    selected_job_ids = []
+    # ดึงเฉพาะ JOB ที่อนุมัติแบบ/BOM แล้ว และยังไม่ได้มัดรวมเข้าใบ PPO
+    available_jobs = ProductionOrder.objects.select_related(
+        'product', 'branch', 'production_team', 'salesperson', 'quotation_ref'
+    ).prefetch_related('materials__raw_material').filter(
+        status='WAITING_MATERIALS',
+        is_materials_ordered=False,
+        is_closed=False
+    ).filter(
+        ppo_ref__isnull=True
+    ) | ProductionOrder.objects.select_related(
+        'product', 'branch', 'production_team', 'salesperson', 'quotation_ref'
+    ).prefetch_related('materials__raw_material').filter(
+        status='WAITING_MATERIALS',
+        is_materials_ordered=False,
+        is_closed=False,
+        ppo_ref=''
+    )
+    available_jobs = available_jobs.distinct().order_by('code')
 
     if request.method == 'POST':
         selected_job_ids = request.POST.getlist('job_ids')
-        if selected_job_ids:
-            ppo = PurchasePreparation.objects.create(created_by=getattr(request.user, 'employee', None))
-            jobs = ProductionOrder.objects.filter(id__in=selected_job_ids)
-            ppo.production_orders.set(jobs)
-            ppo_code = ppo.code
-            virtual_stock_used = {}
-
-            for job in jobs:
-                for item in job.materials.all():
-                    total_needed = Decimal(str(item.quantity))
-                    mat_id = item.raw_material.id
-                    actual_stock = max(Decimal('0'), item.raw_material.stock_qty or Decimal('0'))
-                    used_stock = virtual_stock_used.get(mat_id, Decimal('0'))
-                    available_stock = max(Decimal('0'), actual_stock - used_stock)
-
-                    if available_stock >= total_needed:
-                        to_order_qty = Decimal('0')
-                        virtual_stock_used[mat_id] = used_stock + total_needed
-                    else:
-                        to_order_qty = total_needed - available_stock
-                        virtual_stock_used[mat_id] = used_stock + available_stock
-
-                    supplier = item.raw_material.supplier
-                    sup_id = supplier.id if supplier else "none"
-                    sup_name = supplier.name if supplier else "ไม่ได้ระบุร้านค้า"
-
-                    if sup_id not in materials_by_supplier: materials_by_supplier[sup_id] = {'name': sup_name, 'items': {}}
-                    if mat_id not in materials_by_supplier[sup_id]['items']:
-                        materials_by_supplier[sup_id]['items'][mat_id] = {
-                            'product_id': item.raw_material.id, 'product_name': item.raw_material.name, 'product_code': item.raw_material.code,
-                            'total_needed': Decimal('0'), 'in_stock': actual_stock, 'qty': Decimal('0'),
-                            'cost': item.raw_material.cost_price or Decimal('0'), 'total': Decimal('0')
-                        }
-
-                    materials_by_supplier[sup_id]['items'][mat_id]['total_needed'] += total_needed
-                    materials_by_supplier[sup_id]['items'][mat_id]['qty'] += to_order_qty
-                    materials_by_supplier[sup_id]['items'][mat_id]['total'] = materials_by_supplier[sup_id]['items'][mat_id]['qty'] * materials_by_supplier[sup_id]['items'][mat_id]['cost']
-
-            jobs.update(is_materials_ordered=True, ppo_ref=ppo_code)
-            suppliers_to_remove = []
-
-            for sup_id in materials_by_supplier:
-                items_list = []
-                for v in materials_by_supplier[sup_id]['items'].values():
-                    if float(v['qty']) > 0:
-                        v['total_needed'] = float(v['total_needed'])
-                        v['in_stock'] = float(v['in_stock'])
-                        v['qty'] = float(v['qty'])
-                        v['cost'] = float(v['cost'])
-                        v['total'] = float(v['total'])
-                        items_list.append(v)
-                if items_list: materials_by_supplier[sup_id]['items'] = items_list
-                else: suppliers_to_remove.append(sup_id)
-
-            for sup_id in suppliers_to_remove: del materials_by_supplier[sup_id]
-
-            request.session['ppo_code'] = ppo_code
-            request.session['materials_by_supplier'] = materials_by_supplier
-            messages.success(request, f"สร้างใบเตรียมการสั่งซื้อสำเร็จ! เลขที่เอกสาร PPO มัดรวม: {ppo_code}")
-            return redirect('ppo_prepare')
-        else:
+        if not selected_job_ids:
             messages.warning(request, "⚠️ กรุณาติ๊กเลือกอย่างน้อย 1 ใบสั่งผลิต (JOB) เพื่อคำนวณวัตถุดิบ")
+            return redirect('ppo_prepare')
 
-    display_ppo_code = request.session.pop('ppo_code', '')
-    display_materials = request.session.pop('materials_by_supplier', {})
+        jobs = list(ProductionOrder.objects.prefetch_related('materials__raw_material').filter(
+            id__in=selected_job_ids, status='WAITING_MATERIALS'
+        ))
+        if not jobs:
+            messages.warning(request, "⚠️ ไม่พบใบสั่งผลิตที่เลือก หรือเอกสารถูกดำเนินการไปแล้ว")
+            return redirect('ppo_prepare')
+
+        # ตรวจสอบว่าวัตถุดิบในคลังมีเพียงพอครบทุกรายการอยู่แล้วหรือไม่ (หักลบสต็อกเสมือนตามลำดับ)
+        virtual_stock_used = {}
+        need_purchase = False
+        ready_job_ids = []
+
+        for job in jobs:
+            job_shortage = False
+            for item in job.materials.all():
+                req_qty = Decimal(str(item.quantity))
+                mat_id = item.raw_material_id
+                actual_stock = max(Decimal('0'), Decimal(str(item.raw_material.stock_qty or '0')))
+                used_stock = virtual_stock_used.get(mat_id, Decimal('0'))
+                avail = max(Decimal('0'), actual_stock - used_stock)
+
+                if avail >= req_qty:
+                    virtual_stock_used[mat_id] = used_stock + req_qty
+                else:
+                    virtual_stock_used[mat_id] = used_stock + avail
+                    need_purchase = True
+                    job_shortage = True
+
+            if not job_shortage and job.materials.exists():
+                ready_job_ids.append(job.id)
+
+        # สร้างใบเตรียมสั่งซื้อ (PPO) บันทึกลงฐานข้อมูลถาวร (ยังไม่ติ๊ก is_materials_ordered จนกว่าจะออก PO ครบ!)
+        ppo = PurchasePreparation.objects.create(
+            created_by=getattr(request.user, 'employee', None),
+            status='COMPLETED' if not need_purchase else 'PENDING'
+        )
+        ppo.production_orders.set(jobs)
+
+        if not need_purchase and ready_job_ids:
+            # กรณีสต็อกในคลังมีครบ 100% ทุกชิ้น ไม่ต้องออก PO ซื้อเพิ่ม -> ส่ง JOB ไปหน้าคลังจ่ายของ (GI) ทันที!
+            ProductionOrder.objects.filter(id__in=[j.id for j in jobs]).update(
+                ppo_ref=ppo.code,
+                is_materials_ordered=True,
+                status='WAITING_INVENTORY'
+            )
+            messages.success(
+                request,
+                f"✅ สร้างเอกสาร {ppo.code} เรียบร้อย! วัตถุดิบในคลังมีเพียงพอครบ 100% ระบบส่งใบงานไปยังแผนกคลังสินค้าเพื่อเตรียมจ่ายของ (GI) ทันที"
+            )
+            return redirect('ppo_detail', pk=ppo.id)
+
+        # กรณีต้องสั่งซื้อวัตถุดิบเพิ่ม -> ผูกเลข ppo_ref (โดย is_materials_ordered ยังเป็น False เพื่อให้โชว์ในคิวรอออก PO)
+        ProductionOrder.objects.filter(id__in=[j.id for j in jobs]).update(
+            ppo_ref=ppo.code,
+            is_materials_ordered=False
+        )
+        messages.success(
+            request,
+            f"📋 มัดรวมใบเตรียมสั่งซื้อ {ppo.code} สำเร็จ! กรุณาตรวจสอบร้านค้าและกดปุ่ม 'สั่งสร้างใบสั่งซื้อ (PO) อัตโนมัติ' ด้านล่างได้เลยครับ"
+        )
+        # 🌟 พาวาร์ปไปหน้า ppo_detail ทันทีเพื่อให้เลือกร้านค้าและกดออกใบ PO ต่อได้ทันทีโดยไม่หลงทาง!
+        return redirect('ppo_detail', pk=ppo.id)
+
     return render(request, 'manufacturing/ppo_prepare.html', {
-        'available_jobs': available_jobs, 'ppo_code': display_ppo_code, 'materials_by_supplier': display_materials,
+        'available_jobs': available_jobs,
     })
 
+
 # ==========================================
-# 🌟 ตัดสต็อกวัตถุดิบ (Materials Ready)
+# 🌟 ตัดสต็อกวัตถุดิบเข้าไลน์ผลิต (Materials Ready - GI)
 # ==========================================
 @login_required
 @transaction.atomic
 def materials_ready(request, pk):
     order = get_object_or_404(ProductionOrder, pk=pk)
-    job_materials = order.materials.all()
+    job_materials = order.materials.select_related('raw_material').all()
     if not job_materials:
         messages.error(request, "❌ ไม่พบรายการวัตถุดิบในใบสั่งผลิตนี้")
         return redirect('inventory_board')
@@ -150,7 +131,7 @@ def materials_ready(request, pk):
     shortage = []
     for item in job_materials:
         required_qty = Decimal(str(item.quantity))
-        actual_stock = max(Decimal('0'), item.raw_material.stock_qty or Decimal('0'))
+        actual_stock = max(Decimal('0'), Decimal(str(item.raw_material.stock_qty or '0')))
         if actual_stock < required_qty:
             shortage.append(f"{item.raw_material.name} (ขาด {required_qty - actual_stock:.2f})")
 
@@ -160,15 +141,24 @@ def materials_ready(request, pk):
         return redirect('inventory_board')
 
     doc_out = InventoryDoc(
-        doc_type='GI', reference=f"เบิกผลิต {order.code}",
-        description=f"เบิกวัตถุดิบเตรียมผลิต {order.product.name}", created_by=request.user
+        doc_type='GI',
+        reference=f"เบิกผลิต {order.code}",
+        description=f"เบิกวัตถุดิบเตรียมผลิต {order.product.name}",
+        created_by=request.user
     )
     doc_out._doc_category = 'RM'
     doc_out.save()
+
     for item in job_materials:
-        StockMovement.objects.create(doc=doc_out, product=item.raw_material, quantity=Decimal(str(item.quantity)), movement_type='OUT', created_by=request.user)
+        StockMovement.objects.create(
+            doc=doc_out,
+            product=item.raw_material,
+            quantity=Decimal(str(item.quantity)),
+            movement_type='OUT',
+            created_by=request.user
+        )
 
     order.status = 'IN_PROGRESS'
     order.save()
-    messages.success(request, f"✅ ตัดสต็อกสำเร็จ! สถานะเปลี่ยนเป็น 'งานอยู่ระหว่างผลิต' เพื่อรอช่างและ QC ตรวจสอบแล้ว")
+    messages.success(request, f"✅ ตัดสต็อก (GI: {doc_out.doc_no}) สำเร็จ! สถานะ {order.code} เปลี่ยนเป็น 'กำลังผลิต' ส่งต่อให้ทีมช่างแล้ว")
     return redirect('inventory_board')
